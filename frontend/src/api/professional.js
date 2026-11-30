@@ -1,10 +1,10 @@
 import {apiRequest,API_BASE_URL,beginSessionRequest,clearAuthToken} from './client';
-export const getProfile=async()=> (await apiRequest('/professional-profile/me')).data;
+export const getProfile=async signal=> (await apiRequest('/professional-profile/me',{signal})).data;
 export const createProfile=async()=> (await apiRequest('/professional-profile/me',{method:'POST',body:'{}'})).data;
 export const updateProfile=async body=>(await apiRequest('/professional-profile/me',{method:'PATCH',body:JSON.stringify(body)})).data;
-export const getPublication=async()=>(await apiRequest('/professional-profile/me/publication')).data;
+export const getPublication=async signal=>(await apiRequest('/professional-profile/me/publication',{signal})).data;
 export const updatePublication=async body=>(await apiRequest('/professional-profile/me/publication',{method:'PATCH',body:JSON.stringify(body)})).data;
-export const getCredentials=async()=>(await apiRequest('/professional-profile/me/credentials')).data;
+export const getCredentials=async signal=>(await apiRequest('/professional-profile/me/credentials',{signal})).data;
 export const submitProposal=async body=>(await apiRequest('/professional-profile/me/credential-proposals',{method:'POST',body:JSON.stringify(body)})).data;
 export const listReviews=async()=>(await apiRequest('/professional-reviews/pending')).data;
 export const getReview=async(owner,version)=>(await apiRequest(`/professional-reviews/${encodeURIComponent(owner)}/${encodeURIComponent(version)}`)).data;
@@ -24,9 +24,22 @@ const media=async(read,options={},suffix='')=>{
   }
   return body;
 };
-export const uploadPhoto=async(file,version,{publish=false}={})=>(await media(response=>response.json(),{
-  method:'POST',headers:{'Content-Type':file.type,'If-Match':version},body:file,
-},publish?'/public':'')).data;
+export const PHOTO_MAX_BYTES=5*1024*1024;
+export const PHOTO_SIZE_ERROR='La imagen supera el límite de 5 MiB. Elige una foto más pequeña.';
+export async function uploadPhoto(file,version,{publish=false}={}){
+  if(file.size>PHOTO_MAX_BYTES)throw new Error(PHOTO_SIZE_ERROR);
+  try{
+    const result=await media(response=>response.json(),{
+      method:'POST',headers:{'Content-Type':file.type,'If-Match':version},body:file,
+      signal:AbortSignal.timeout(25_000),
+    },publish?'/public':'');
+    return result.data;
+  }catch(error){
+    if(error.name==='TimeoutError')throw new Error('La carga tardó demasiado. Puedes seguir editando la presentación.');
+    if(error instanceof TypeError)throw new Error('Se interrumpió la carga de la foto. Puedes seguir editando la presentación.');
+    throw error;
+  }
+}
 export const loadPhoto=async(id)=> media(response=>response.blob(),id?{headers:{'If-Match':id}}:{});
 export const retirePhoto=async rowVersion=>(await apiRequest('/professional-profile/me/photo',{method:'DELETE',body:JSON.stringify({rowVersion})})).data;
 export const recoverUploads=async rowVersion=>(await apiRequest('/professional-profile/me/photo/recover',{method:'POST',body:JSON.stringify({rowVersion})})).data;

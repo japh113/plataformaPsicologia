@@ -45,9 +45,15 @@ async function lockPhotoUpload(client, actor, version, publish) {
   return profile;
 }
 
-export const uploadPhoto=async (req,{publish=false}={})=>{
+export const uploadPhoto=async (req,res,{publish=false}={})=>{
   const expected=decimal(req.headers['if-match']);
   const mime=req.headers['content-type'];if(!['image/jpeg','image/png','image/webp'].includes(mime)||req.headers['content-encoding'])throw fail('Formato de subida no permitido.',415);
+  const tooLarge=()=>{
+    // Send the 413 before closing a connection that may still have unread bytes.
+    res.set('Connection','close');
+    return fail('La imagen supera el límite de 5 MiB.',413);
+  };
+  if(Number(req.headers['content-length'])>5*MiB)throw tooLarge();
   await transaction(client=>lockPhotoUpload(client,req.user,expected,publish));
   const root=await privateRoot();
   if(processing)throw fail('Procesamiento ocupado. Reintenta después.',429);
@@ -55,8 +61,11 @@ export const uploadPhoto=async (req,{publish=false}={})=>{
   const intakeDeadline=setTimeout(()=>req.destroy(),10000);
   try{
     const chunks=[];let size=0;
-    req.setTimeout(10000,()=>req.destroy());
-    for await(const chunk of req){size+=chunk.length;if(size>5*MiB)throw fail('La imagen supera 5 MiB.',413);chunks.push(chunk);}
+    for await(const chunk of req.iterator({destroyOnReturn:false})){
+      size+=chunk.length;
+      if(size>5*MiB)throw tooLarge();
+      chunks.push(chunk);
+    }
     clearTimeout(intakeDeadline);
     const output=await processImage(Buffer.concat(chunks),mime),meta=await processedMetadata(output);
     photo=await transaction(async client=>{

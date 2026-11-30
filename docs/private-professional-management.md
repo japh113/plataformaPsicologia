@@ -70,6 +70,8 @@ Un proceso hijo separado decodifica y reescribe, corrige orientación y elimina 
 
 POST /me/photo recibe archivo binario con MIME e If-Match decimal. Autoriza antes de leer, comprueba bytes reales y formato decodificado, rechaza animación/SVG/truncado y no confía en filename. Reserva staged tras procesar, con versión por propietario. Un lock PostgreSQL serializa cuotas globales: 8 MiB por titular, 64 MiB totales y 256 metadatos, contando ready/staged/retired. Son límites técnicos conservadores, sin TTL o purga.
 
+El servidor devuelve 413 tanto si el tamaño declarado supera 5 MiB como si detecta el exceso durante la lectura. La respuesta se envía antes de cerrar la conexión de esa carga. El perfil del directorio valida el tamaño al seleccionar el archivo y muestra el error junto a la fotografía, con la presentación disponible para guardar.
+
 Archivo final se crea exclusivamente con UUID y no-follow, modo 0600; se sincroniza antes de marcar ready. Nueva transacción revalida sesión/estado/versión, cambia puntero y retira anterior. Fallo o carrera conserva la actual. GET /me/photo solo entrega actual ready del titular, con no-store privado y nosniff; rechaza archivos no regulares/symlinks. DELETE /me/photo retira lógicamente sin purga.
 
 No existe transacción distribuida DB/filesystem. Archivo final huérfano se conserva privado; fila staged interrumpida no se sirve y consume cuota. POST /me/photo/recover retira explícitamente cargas incompletas propias e incrementa versión, invalidando un finalizador anterior; no elimina archivos. El botón es una recuperación lógica, no una política de eliminación. Errores no exportan rutas, SQL o diagnósticos del decodificador.

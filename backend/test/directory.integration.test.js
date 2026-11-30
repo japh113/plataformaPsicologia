@@ -134,6 +134,24 @@ test('D3 anonymous directory and owner publication on isolated PostgreSQL', {
       return expect(status,privatePhoto+(publish?'/public':''),{actor:owner.actor,method:'POST',body:png,
         headers:{'Content-Type':'image/png','If-Match':rowVersion??(await refresh(owner)).rowVersion}});
     };
+    await t.test('size rejection returns a readable 413 for declared and streamed bodies and leaves the profile editable',async()=>{
+      const {rowVersion,currentPhotoId}=await refresh(privateOwner);
+      const headers={'Content-Type':'image/png','If-Match':rowVersion,Authorization:'Bearer '+token(privateOwner.actor)};
+      const oversized=Buffer.alloc(5*1024*1024+1);
+      const declared=await http(privatePhoto+'/public',{actor:privateOwner.actor,method:'POST',headers,body:oversized});
+      assert.equal(declared.status,413);
+      assert.match(declared.payload.message,/5 MiB/);
+      const response=await fetch(base+privatePhoto+'/public',{
+        method:'POST',headers,duplex:'half',signal:AbortSignal.timeout(5_000),
+        body:new ReadableStream({start(controller){controller.enqueue(oversized);controller.close();}}),
+      });
+      assert.equal(response.status,413);
+      assert.match((await response.json()).message,/5 MiB/);
+      const saved=await expect(200,own,{actor:privateOwner.actor,method:'PATCH',
+        body:{rowVersion,description:'Presentación guardada tras rechazar la fotografía.'}});
+      assert.equal(saved.profile.currentPhotoId,currentPhotoId);
+      assert.equal(saved.profile.isPublic,true);
+    });
     let livePhoto;
     await t.test('only the current, eligible and expressly shared photo can be retrieved',async()=>{
       await upload(privateOwner,'#4455aa',{status:409});

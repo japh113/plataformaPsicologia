@@ -20,6 +20,7 @@ async function pageFor(viewport) {
     const status=res.status(), path=new URL(res.url()).pathname;
     if(status>=400)survey.events.push({scenario:active,kind:'http',status,expected:
       (active==='D305' && status===404 && path.startsWith('/api/directory/')) ||
+      (active==='D304' && status===413 && path==='/api/professional-profile/me/photo') ||
       (active==='D302' && status===503 && path==='/api/directory'),
     });
   });
@@ -151,9 +152,35 @@ async function photoFile(page,color='#3730a3') {
       await page.getByText('Perfil privado',{exact:true}).waitFor();
       await shot(page,'private-profile-'+size);
       await button(page,'Editar información').click();
-      await page.getByLabel('Descripción privada',{exact:true}).waitFor();
+      const description=page.getByLabel('Descripción privada',{exact:true});
+      await description.waitFor();
       await shot(page,'profile-edit-'+size);
-      await button(page,'Cancelar').click();
+      await page.getByText('Gestionar fotografía',{exact:true}).click();
+      const fileInput=page.getByLabel('Seleccionar fotografía',{exact:true});
+      const save=button(page,'Guardar información');
+      await description.fill('Presentación ficticia guardada al rechazar una foto.');
+      await fileInput.setInputFiles({name:'demasiado-grande.png',mimeType:'image/png',buffer:Buffer.alloc(5*1024*1024+1)});
+      const sizeAlert=page.getByRole('alert').filter({hasText:'La imagen supera el límite de 5 MiB.'});
+      await sizeAlert.scrollIntoViewIfNeeded();
+      assert.equal(await button(page,'Guardar fotografía').isDisabled(),true);
+      assert.equal(await save.isEnabled(),true);
+      assert.equal(await description.inputValue(),'Presentación ficticia guardada al rechazar una foto.');
+      await shot(page,'oversized-photo-'+size);
+      await fileInput.setInputFiles(await photoFile(page));
+      const photoRoute=url=>url.pathname==='/api/professional-profile/me/photo';
+      const rejectUpload=route=>route.request().method()==='POST'
+        ? route.fulfill({status:413,json:{success:false,message:'La imagen supera el límite de 5 MiB.'},headers:{'Access-Control-Allow-Origin':'*'}})
+        : route.continue();
+      await page.route(photoRoute,rejectUpload);
+      try {
+        await button(page,'Guardar fotografía').click();
+        await sizeAlert.waitFor();
+        assert.equal(await description.inputValue(),'Presentación ficticia guardada al rechazar una foto.');
+        await save.click();
+        await page.getByRole('status').filter({hasText:'Información guardada.'}).waitFor();
+      } finally {await page.unroute(photoRoute,rejectUpload);}
+      await fileInput.setInputFiles([]);
+      await page.getByText('Gestionar fotografía',{exact:true}).click();
       await page.getByRole('region',{name:'Visibilidad y recepción'}).scrollIntoViewIfNeeded();
       await shot(page,'publication-settings-'+size);
       const open=button(page,'Ver vista previa');
@@ -172,6 +199,10 @@ async function photoFile(page,color='#3730a3') {
   });
   await scenario('D305',async()=>{
     const owner=owners.desktop;
+    // D304 saved the same owner's presentation from the mobile session.
+    await owner.reload();
+    await ownerProfile(owner);
+    await button(owner,'Ver vista previa').click();
     await owner.getByText('Gestionar fotografía',{exact:true}).click();
     await owner.getByLabel('Seleccionar fotografía',{exact:true}).setInputFiles(await photoFile(owner));
     await button(owner,'Guardar fotografía').click();

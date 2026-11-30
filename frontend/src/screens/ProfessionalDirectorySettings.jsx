@@ -13,12 +13,13 @@ const heading = 'text-lg font-bold text-slate-950';
 async function loadProfile() {
   // A concurrent owner edit or decision can land between the independent reads.
   // Read once more so the preview never describes a different version than the controls.
+  const signal=AbortSignal.timeout(12_000);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const data = await api.getProfile();
+    const data = await api.getProfile(signal);
     if (!data.profile) return {data};
-    const publication = await api.getPublication();
+    const publication = await api.getPublication(signal);
     if (publication.rowVersion === data.profile.rowVersion) {
-      const credentials = data.manualAccreditation ? null : await api.getCredentials();
+      const credentials = data.manualAccreditation ? null : await api.getCredentials(signal);
       return {data,publication,credentials};
     }
   }
@@ -69,6 +70,7 @@ function ProfessionalDetails({data,publication,busy,onSave,onCancel}) {
 
 function PhotoSettings({data,isPublic,busy,run}) {
   const [selection,setSelection] = useState(null);
+  const [photoError,setPhotoError] = useState('');
   const {profile} = data;
   useEffect(()=>()=>{if(selection) URL.revokeObjectURL(selection.url);},[selection]);
   return <details className="rounded-xl border border-slate-200 px-4">
@@ -78,18 +80,29 @@ function PhotoSettings({data,isPublic,busy,run}) {
         <p className="text-sm text-slate-700">JPEG, PNG o WebP estático, hasta 5 MiB.
           {isPublic && ' Al guardar la foto, los visitantes la verán en tu perfil del directorio.'}</p>
         <label className="block text-sm font-medium text-slate-800">Seleccionar fotografía
-          <input type="file" className={control} accept="image/jpeg,image/png,image/webp" onChange={event=>{
-            const file=event.target.files[0];
+          <input type="file" className={control} accept="image/jpeg,image/png,image/webp" disabled={busy}
+            aria-invalid={Boolean(photoError)} aria-describedby={photoError?'professional-photo-error':undefined} onChange={event=>{
+            const input=event.currentTarget;
+            const file=input.files[0];
+            if(file?.size>api.PHOTO_MAX_BYTES){
+              input.value='';
+              setSelection(null);
+              setPhotoError(api.PHOTO_SIZE_ERROR);
+              return;
+            }
+            setPhotoError('');
             setSelection(file ? {file,url:URL.createObjectURL(file)} : null);
           }}/>
         </label>
+        {photoError && <p id="professional-photo-error" role="alert" className="text-sm font-medium text-rose-900">{photoError}</p>}
         {selection && <img src={selection.url} alt="Vista previa de la fotografía seleccionada"
           className="h-24 w-24 rounded-xl border border-slate-200 object-cover"/>}
         <div className="flex flex-wrap gap-2">
-          <button className={primary} disabled={busy || !selection} onClick={()=>run(
-            ()=>api.uploadPhoto(selection.file,profile.rowVersion,{publish:isPublic}),
-            isPublic ? 'Fotografía pública actualizada.' : 'Fotografía guardada en privado.'
-          )}>{isPublic ? 'Guardar foto pública' : 'Guardar fotografía'}</button>
+          <button className={primary} disabled={busy || !selection} onClick={()=>{
+            setPhotoError('');
+            run(()=>api.uploadPhoto(selection.file,profile.rowVersion,{publish:isPublic}),
+              isPublic ? 'Fotografía pública actualizada.' : 'Fotografía guardada en privado.',setPhotoError);
+          }}>{isPublic ? 'Guardar foto pública' : 'Guardar fotografía'}</button>
           {profile.currentPhotoId && <button className={secondary} disabled={busy} onClick={()=>
             run(()=>api.retirePhoto(profile.rowVersion),'Fotografía retirada del perfil.')}>Retirar fotografía</button>}
           <button className={secondary} disabled={busy} onClick={()=>
@@ -134,6 +147,7 @@ export default function ProfessionalDirectorySettings({name}) {
   const [confirm,setConfirm] = useState(null);
   const [photo,setPhoto] = useState(null);
   const previewHeading = useRef(null);
+  const saving = useRef(false);
   useEffect(()=>{
     let live=true;
     loadProfile().then(next=>{if(live)setRecord(next);}).catch(e=>{if(live)setError(e.message);});
@@ -153,15 +167,20 @@ export default function ProfessionalDirectorySettings({name}) {
   },[photoId,load]);
   const photoSource=photo?.id===photoId ? photo?.url || '' : '';
   const refresh=()=>{setError('');setLoad(value=>value+1);};
-  const run=async(operation,message)=>{
+  const run=async(operation,message,onError=setError)=>{
+    if(saving.current) return;
+    saving.current=true;
     setBusy(true);setError('');setNotice('');
     try {
       await operation();
       setConfirm(null);setEdit(false);setNotice(message);
-      try {setRecord(await loadProfile());} catch (e) {setRecord(null);throw e;}
+      try {setRecord(await loadProfile());} catch {
+        setError('El cambio se guardó. Actualiza el perfil para ver los datos recientes.');
+      }
     } catch (e) {
-      setConfirm(null);setError(e.message);
+      setConfirm(null);onError(e.message);
     } finally {
+      saving.current=false;
       setBusy(false);
     }
   };
