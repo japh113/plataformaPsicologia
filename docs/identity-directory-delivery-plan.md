@@ -95,6 +95,10 @@ La descripción pública usa modalidad y lugar mediante una plantilla fija. La �
 
 Las rutas públicas limitan peticiones por par de red (120/minuto) y por proceso (600/minuto). La IP se toma de la conexión, con IPv6 agrupada por /64 y capacidad acotada de claves. Se limitan URL, entradas, tamaño de página y tiempos SQL. Las respuestas llevan `Cache-Control: no-store` y `X-Robots-Tag: noindex, nofollow`. La retirada se aplica a lecturas nuevas. Una imagen o ficha entregada antes del retiro puede permanecer en copias o capturas descargadas. Los límites por proceso y el catálogo parcial corresponden al ensayo aislado.
 
+Antes de producción queda pendiente verificar la integridad del contenido fotográfico almacenado. El lector comprueba que el archivo sea regular y valida el titular, el estado y el tamaño esperado. Una alteración posterior al procesamiento que conserve el tamaño podría superar esa última comprobación.
+
+Al guardar o retirar una fotografía se conserva el borrador de presentación. El formulario avanza únicamente a la versión devuelta por la operación fotográfica si esta partió de la versión del borrador. Cuando aparece una versión posterior, el titular puede comparar la información guardada antes de usar esa versión para su borrador.
+
 ### Reproducción del ensayo D3
 
 ```bash

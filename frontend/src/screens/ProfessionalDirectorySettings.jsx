@@ -26,8 +26,9 @@ async function loadProfile() {
   throw new Error('El perfil cambió mientras lo consultabas. Actualiza para continuar.');
 }
 
-function ProfessionalDetails({data,publication,busy,onSave,onCancel}) {
+function ProfessionalDetails({data,publication,rowVersion,busy,editConflict,onSave,onCancel}) {
   const {profile} = data;
+  const [initial] = useState(()=>({description:profile.description,modality:profile.modality,approaches:data.approaches}));
   const [state,setState] = useState(Object.hasOwn(publication.locations,profile.state) ? profile.state : '');
   const [city,setCity] = useState(publication.locations[state]?.includes(profile.city) ? profile.city : '');
   const [locationEdited,setLocationEdited] = useState(false);
@@ -35,17 +36,17 @@ function ProfessionalDetails({data,publication,busy,onSave,onCancel}) {
     event.preventDefault();
     const form=new FormData(event.currentTarget);
     onSave({
-      rowVersion:profile.rowVersion, description:form.get('description'), modality:form.get('modality') || null,
+      rowVersion, description:form.get('description'), modality:form.get('modality') || null,
       ...(locationEdited ? {state,city} : {}), ...(data.manualAccreditation ? {approachCodes:form.getAll('approachCodes')} : {}),
     });
   }}>
     <div>
       <label htmlFor="professional-description" className="text-sm font-medium text-slate-800">Descripción privada</label>
-      <textarea id="professional-description" name="description" className={control} rows={4} maxLength={2000} defaultValue={profile.description}/>
+      <textarea id="professional-description" name="description" className={control} rows={4} maxLength={2000} defaultValue={initial.description}/>
     </div>
     <p className="text-sm text-slate-700">La presentación del directorio se genera con tu modalidad y ubicación.</p>
     <div className="grid gap-3 sm:grid-cols-3">
-      <ModalityField defaultValue={profile.modality || ''} required={profile.isPublic}/>
+      <ModalityField defaultValue={initial.modality || ''} required={profile.isPublic}/>
       <LocationFields locations={publication.locations} state={state} city={city}
         setState={value=>{setLocationEdited(true);setState(value);}} setCity={value=>{setLocationEdited(true);setCity(value);}}
         required={profile.isPublic}/>
@@ -57,15 +58,29 @@ function ProfessionalDetails({data,publication,busy,onSave,onCancel}) {
       <div className="flex flex-wrap gap-x-5">
         {data.catalog.map(({code,label})=><label key={code} className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" name="approachCodes" className="h-4 w-4 accent-indigo-700" value={code}
-            defaultChecked={data.approaches.includes(code)}/>{label}
+            defaultChecked={initial.approaches.includes(code)}/>{label}
         </label>)}
       </div>
     </fieldset>}
     <div className="flex flex-wrap gap-2">
-      <button className={primary} disabled={busy || Boolean(locationEdited && state && !city)}>Guardar información</button>
+      <button className={primary} disabled={busy || editConflict || Boolean(locationEdited && state && !city)}>Guardar información</button>
       <button type="button" className={secondary} disabled={busy} onClick={onCancel}>Cancelar</button>
     </div>
   </form>;
+}
+
+function PresentationSummary({data}) {
+  const {profile}=data;
+  return <>
+    <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{profile.description || 'Agrega una descripción para tu perfil privado.'}</p>
+    <dl className="grid gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
+      <div><dt className="font-semibold text-slate-900">Modalidad</dt><dd className="text-slate-700">{modalityLabels[profile.modality] || 'Por elegir'}</dd></div>
+      <div><dt className="font-semibold text-slate-900">Ubicación</dt>
+        <dd className="break-words text-slate-700">{[profile.city,profile.state].filter((value,i,all)=>value && all.indexOf(value)===i).join(', ') || 'Por elegir'}</dd></div>
+      <div className="sm:col-span-2"><dt className="font-semibold text-slate-900">Enfoques declarados</dt>
+        <dd className="text-slate-700">{data.catalog.filter(item=>data.approaches.includes(item.code)).map(item=>item.label).join(' · ') || 'Sin enfoques seleccionados'}</dd></div>
+    </dl>
+  </>;
 }
 
 function PhotoSettings({data,isPublic,busy,run}) {
@@ -101,12 +116,13 @@ function PhotoSettings({data,isPublic,busy,run}) {
           <button className={primary} disabled={busy || !selection} onClick={()=>{
             setPhotoError('');
             run(()=>api.uploadPhoto(selection.file,profile.rowVersion,{publish:isPublic}),
-              isPublic ? 'Fotografía pública actualizada.' : 'Fotografía guardada en privado.',setPhotoError);
+              isPublic ? 'Fotografía pública actualizada.' : 'Fotografía guardada en privado.',
+              {onError:setPhotoError,photoFrom:profile.rowVersion});
           }}>{isPublic ? 'Guardar foto pública' : 'Guardar fotografía'}</button>
           {profile.currentPhotoId && <button className={secondary} disabled={busy} onClick={()=>
-            run(()=>api.retirePhoto(profile.rowVersion),'Fotografía retirada del perfil.')}>Retirar fotografía</button>}
+            run(()=>api.retirePhoto(profile.rowVersion),'Fotografía retirada del perfil.',{photoFrom:profile.rowVersion})}>Retirar fotografía</button>}
           <button className={secondary} disabled={busy} onClick={()=>
-            run(()=>api.recoverUploads(profile.rowVersion),'Cargas incompletas retiradas.')}>Descartar cargas incompletas</button>
+            run(()=>api.recoverUploads(profile.rowVersion),'Cargas incompletas retiradas.',{photoFrom:profile.rowVersion})}>Descartar cargas incompletas</button>
         </div>
       </> : <p className="text-sm text-slate-700">El almacenamiento de fotografías está deshabilitado en este entorno.</p>}
     </div>
@@ -142,7 +158,7 @@ export default function ProfessionalDirectorySettings({name}) {
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
   const [load,setLoad] = useState(0);
-  const [edit,setEdit] = useState(false);
+  const [editVersion,setEditVersion] = useState(null);
   const [preview,setPreview] = useState(false);
   const [confirm,setConfirm] = useState(null);
   const [photo,setPhoto] = useState(null);
@@ -167,13 +183,19 @@ export default function ProfessionalDirectorySettings({name}) {
   },[photoId,load]);
   const photoSource=photo?.id===photoId ? photo?.url || '' : '';
   const refresh=()=>{setError('');setLoad(value=>value+1);};
-  const run=async(operation,message,onError=setError)=>{
+  const run=async(operation,message,{onError=setError,photoFrom,closeEdit=false}={})=>{
     if(saving.current) return;
     saving.current=true;
     setBusy(true);setError('');setNotice('');
     try {
-      await operation();
-      setConfirm(null);setEdit(false);setNotice(message);
+      const result=await operation();
+      if(closeEdit) setEditVersion(null);
+      if(photoFrom!==undefined){
+        // Only advance the draft using the result of a photo mutation made against
+        // its exact version. The following read can include a different writer.
+        setEditVersion(version=>version===photoFrom ? result.rowVersion : version);
+      }
+      setConfirm(null);setNotice(message);
       try {setRecord(await loadProfile());} catch {
         setError('El cambio se guardó. Actualiza el perfil para ver los datos recientes.');
       }
@@ -186,6 +208,7 @@ export default function ProfessionalDirectorySettings({name}) {
   };
   const {data,publication,credentials}=record || {};
   const profile=data?.profile;
+  const editConflict=editVersion!==null && editVersion!==profile?.rowVersion;
   const eligible=Boolean(publication?.profile);
   const isPublic=Boolean(profile?.isPublic && publication?.ready);
   const displayName=publication?.approvedName || name || 'Mi perfil profesional';
@@ -227,19 +250,23 @@ export default function ProfessionalDirectorySettings({name}) {
         <section className={panel} aria-labelledby="professional-presentation">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className={heading} id="professional-presentation">Presentación profesional</h2>
-            {!edit && <button className={secondary} disabled={busy} onClick={()=>setEdit(true)}><Pencil size={16} aria-hidden="true"/> Editar información</button>}
+            {editVersion===null && <button className={secondary} disabled={busy} onClick={()=>setEditVersion(profile.rowVersion)}><Pencil size={16} aria-hidden="true"/> Editar información</button>}
           </div>
-          {edit ? <ProfessionalDetails key={profile.rowVersion} data={data} publication={publication} busy={busy}
-            onCancel={()=>setEdit(false)} onSave={changes=>run(()=>api.updateProfile(changes),'Información guardada.')}/> : <>
-            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{profile.description || 'Agrega una descripción para tu perfil privado.'}</p>
-            <dl className="grid gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
-              <div><dt className="font-semibold text-slate-900">Modalidad</dt><dd className="text-slate-700">{modalityLabels[profile.modality] || 'Por elegir'}</dd></div>
-              <div><dt className="font-semibold text-slate-900">Ubicación</dt>
-                <dd className="break-words text-slate-700">{[profile.city,profile.state].filter((value,i,all)=>value && all.indexOf(value)===i).join(', ') || 'Por elegir'}</dd></div>
-              <div className="sm:col-span-2"><dt className="font-semibold text-slate-900">Enfoques declarados</dt>
-                <dd className="text-slate-700">{data.catalog.filter(item=>data.approaches.includes(item.code)).map(item=>item.label).join(' · ') || 'Sin enfoques seleccionados'}</dd></div>
-            </dl>
-          </>}
+          {editVersion!==null ? <>
+            {editConflict && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <p role="status" className="text-sm text-amber-950">El perfil cambió desde que empezaste a editar. Tu borrador sigue abierto.</p>
+              <details className="space-y-2">
+                <summary className="cursor-pointer text-sm font-semibold text-slate-900">Revisar información guardada</summary>
+                <PresentationSummary data={data}/>
+                <button type="button" className={secondary} disabled={busy} onClick={()=>{
+                  setEditVersion(profile.rowVersion);setError('');
+                }}>Usar esta versión para mi borrador</button>
+              </details>
+            </div>}
+            <ProfessionalDetails data={data} publication={publication} rowVersion={editVersion}
+              busy={busy} editConflict={editConflict}
+              onCancel={()=>setEditVersion(null)} onSave={changes=>run(()=>api.updateProfile(changes),'Información guardada.',{closeEdit:true})}/>
+          </> : <PresentationSummary data={data}/>}
           <PhotoSettings key={profile.currentPhotoId || 'no-photo'} data={data} isPublic={isPublic} busy={busy} run={run}/>
           {photoId && photo?.id===photoId && !photoSource && <p className="flex gap-2 text-sm text-slate-700"><Camera size={17} aria-hidden="true"/>
             No pudimos cargar tu fotografía. Actualiza el perfil antes de publicarla.</p>}

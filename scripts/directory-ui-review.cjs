@@ -203,11 +203,24 @@ async function photoFile(page,color='#3730a3') {
     await owner.reload();
     await ownerProfile(owner);
     await button(owner,'Ver vista previa').click();
+    await button(owner,'Editar información').click();
+    const description=owner.getByLabel('Descripción privada',{exact:true});
+    const modality=owner.getByLabel('Modalidad',{exact:true});
+    await description.fill('Borrador conservado durante la carga.');
+    await modality.selectOption('online');
+    await owner.getByLabel('Ciudad',{exact:true}).selectOption('Delicias');
     await owner.getByText('Gestionar fotografía',{exact:true}).click();
     await owner.getByLabel('Seleccionar fotografía',{exact:true}).setInputFiles(await photoFile(owner));
     await button(owner,'Guardar fotografía').click();
     await owner.getByRole('status').filter({hasText:'Fotografía guardada en privado.'}).waitFor();
     await preview(owner).locator('img').waitFor();
+    assert.equal(await description.inputValue(),'Borrador conservado durante la carga.');
+    assert.equal(await modality.inputValue(),'online');
+    assert.equal(await owner.getByLabel('Ciudad',{exact:true}).inputValue(),'Delicias');
+    await shot(owner,'draft-after-photo');
+    await button(owner,'Guardar información').click();
+    await owner.getByText('Borrador conservado durante la carga.',{exact:true}).waitFor();
+    await preview(owner).getByText('Atención en línea · Delicias, Chihuahua',{exact:true}).waitFor();
     await button(owner,'Publicar perfil').click();
     await owner.getByRole('dialog',{name:'Publicar tu perfil'}).waitFor();
     await shot(owner,'confirm-publication-desktop');
@@ -264,6 +277,57 @@ async function photoFile(page,color='#3730a3') {
       assert.equal(await page.evaluate(async url=>(await fetch(url,{cache:'no-store'})).status,photoSrc),404);
       await shot(page,'withdrawal-'+size);
     }
+
+    await button(owner,'Editar información').click();
+    await description.fill('Borrador conservado después del retiro.');
+    await owner.getByText('Gestionar fotografía',{exact:true}).click();
+    await button(owner,'Retirar fotografía').click();
+    await owner.getByRole('status').filter({hasText:'Fotografía retirada del perfil.'}).waitFor();
+    assert.equal(await description.inputValue(),'Borrador conservado después del retiro.');
+    await button(owner,'Guardar información').click();
+    await owner.getByText('Borrador conservado después del retiro.',{exact:true}).waitFor();
+
+    await button(owner,'Editar información').click();
+    await description.fill('Borrador de esta sesión.');
+    const other=owners.mobile;
+    let signalRead,releaseRead;
+    const readPending=new Promise(resolve=>{signalRead=resolve;});
+    const continueRead=new Promise(resolve=>{releaseRead=resolve;});
+    const profileRoute=url=>url.pathname==='/api/professional-profile/me';
+    const holdRefresh=async route=>{
+      if(route.request().method()==='GET'){
+        signalRead(route.request().url());
+        await continueRead;
+      }
+      return route.continue();
+    };
+    await owner.getByText('Gestionar fotografía',{exact:true}).click();
+    await owner.getByLabel('Seleccionar fotografía',{exact:true}).setInputFiles(await photoFile(owner));
+    await owner.route(profileRoute,holdRefresh);
+    try {
+      await button(owner,'Guardar fotografía').click();
+      await owner.getByRole('status').filter({hasText:'Fotografía guardada en privado.'}).waitFor();
+      const apiUrl=await readPending;
+      const status=await other.evaluate(async url=>{
+        const headers={Authorization:'Bearer '+localStorage.getItem('psicopanel_auth_token')};
+        const response=await fetch(url,{headers});
+        if(!response.ok)return response.status;
+        const {data}=await response.json();
+        const saved=await fetch(url,{method:'PATCH',headers:{...headers,'Content-Type':'application/json'},
+          body:JSON.stringify({rowVersion:data.profile.rowVersion,description:'Edición de la otra sesión.'})});
+        return saved.status;
+      },apiUrl);
+      assert.equal(status,200);
+    } finally {
+      releaseRead();
+      await owner.unroute(profileRoute,holdRefresh);
+    }
+    await owner.getByText('El perfil cambió desde que empezaste a editar.',{exact:false}).waitFor();
+    assert.equal(await button(owner,'Guardar información').isDisabled(),true);
+    await owner.getByText('Revisar información guardada',{exact:true}).click();
+    await owner.getByText('Edición de la otra sesión.',{exact:true}).waitFor();
+    assert.equal(await description.inputValue(),'Borrador de esta sesión.');
+    await shot(owner,'draft-version-conflict');
   });
   await scenario('D306',async()=>{
     await login(reviewer,'reviewer@accreditation.invalid');
