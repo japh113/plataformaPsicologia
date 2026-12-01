@@ -113,5 +113,10 @@
     "version": "023",
     "file": "023_manual_professional_accreditation.sql",
     "sha256": "79da34013bc427d97e1674d3c9656bd1c7e25903a414a98d98f7e7b3bac663e1"
+  },
+  {
+    "version": "024",
+    "file": "024_public_care_requests.sql",
+    "sha256": "59fe2590b9a6a65d74b7718ab8f25f6f7cd7517fc21ff13ad7463bd6724698ee"
   }
 ]

@@ -103,7 +103,7 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function Episode({ item, professional, onChange, manageAgreement, agreementTerms }) {
+function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel }) {
   const [admissionRevision, setAdmissionRevision] = useState(0);
   const [consultationState, setConsultationState] = useState(null);
   const [consultationFailed, setConsultationFailed] = useState(false);
@@ -147,7 +147,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
           {professional && active ? <ActiveDocument id={item.id} /> : <CareInterview item={item}
             professional={professional} completed={completed} consultation={status} onChange={restoreState} panel="documents" />}
         </CareDisclosure>}
-        <CareDisclosure label="Invitación y vinculación" icon={UsersRound}>{agreementTerms}</CareDisclosure>
+        <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
         <CareDisclosure label="Consultar consentimientos" icon={FileCheck2}>
           {(!professional || !completed) && <CareInterview item={item} professional={professional} completed={completed}
             consultation={status} onChange={restoreState} panel="terms" />}
@@ -199,6 +199,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
 
   const readyToStart = !invalid && agreement.status === 'completed' && (!episodes.length || selected && !selected.id);
   const unassignedProgress = readyToStart && careChecklist({}, null, professional, 'disabled');
+  const agreementLabel = agreement.origin === 'public_request' ? 'Solicitud y vinculación' : 'Invitación y vinculación';
 
   return <section aria-label="Atención individual" className="space-y-4">
     <ReadMessage read={admissions} loadingText="Consultando la atención…" />
@@ -222,8 +223,8 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
       <JourneyProgress progress={unassignedProgress} />
     </div>}
     {selected?.id ? <Episode key={selected.episodeId} item={selected} professional={professional} onChange={onChange}
-      manageAgreement={manageAgreement} agreementTerms={agreementTerms} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
-      <CareDisclosure label="Invitación y vinculación" icon={UsersRound}>{agreementTerms}</CareDisclosure>
+      manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
+      <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
       {manageAgreement && <CareDisclosure label="Gestionar atención" caption="Terminar la vinculación" icon={Settings2}>{manageAgreement}</CareDisclosure>}
     </div>}
     {!invalid && selected?.id && canStart && !unassigned.length && <details className={section}>

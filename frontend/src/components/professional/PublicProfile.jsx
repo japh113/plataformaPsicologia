@@ -59,7 +59,7 @@ export function ProfessionalCard({profile}) {
   </article>;
 }
 
-export default function PublicProfile({profile, previewPhoto, preview = false}) {
+export default function PublicProfile({profile, previewPhoto, preview = false, action}) {
   const Heading = preview ? 'h3' : 'h1';
   const Subheading = preview ? 'h4' : 'h2';
   return <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -73,6 +73,7 @@ export default function PublicProfile({profile, previewPhoto, preview = false}) 
         </div>
       </div>
     </header>
+    {action}
     <div className="grid gap-5 p-5 sm:p-8 md:grid-cols-[1.25fr_1fr]">
       <section className="space-y-3">
         <Subheading className="text-lg font-bold text-slate-900">Presentación profesional</Subheading>

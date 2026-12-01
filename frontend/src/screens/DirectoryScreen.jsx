@@ -1,3 +1,5 @@
+import DirectoryCareRequest from '../components/DirectoryCareRequest';
+import {publicCareRequestsEnabled} from '../api/careRequests';
 import {ArrowLeft, Search, SlidersHorizontal} from 'lucide-react';
 import {useEffect,useState} from 'react';
 import {getDirectory, getDirectoryFilters, getDirectoryProfile} from '../api/directory';
@@ -110,7 +112,8 @@ function DirectoryDetail({id}) {
     <a href="/directorio" className={secondary}><ArrowLeft size={17} aria-hidden="true"/> Volver al directorio</a>
     {error ? <div className={errorBox}><h1 className="font-bold" aria-live="polite">{error.message}</h1>
       {error.status!==404 && <button className={secondary} onClick={()=>{setError(null);setReload(value=>value+1);}}>Reintentar</button>}
-    </div> : !profile ? <p role="status" className="text-sm text-slate-700">Consultando perfil…</p> : <PublicProfile profile={profile}/>}
+    </div> : !profile ? <p role="status" className="text-sm text-slate-700">Consultando perfil…</p> : <PublicProfile profile={profile}
+      action={publicCareRequestsEnabled && profile.requestsAvailable ? <DirectoryCareRequest key={profile.publicId} profile={profile}/> : null}/>}
   </>;
 }
 

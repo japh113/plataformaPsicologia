@@ -1,3 +1,4 @@
+import {publicRequestsConfigured} from '../bilateral/public-requests.service.js';
 import env from '../../config/env.js';
 import {logAuditEvent} from '../../utils/audit.js';
 import {expectVersion, fail, lockProfessional, transaction} from './professional.core.js';
@@ -49,17 +50,22 @@ const eligiblePublic = `
   JOIN jsonb_to_recordset($1::jsonb) AS place(city text,state text) ON (place.city,place.state)=(p.city,p.state)
   WHERE p.is_public AND p.modality IS NOT NULL AND has_current_manual_accreditation(p.owner_user_id)
 `;
-const search = `
+function reception() {
+  if (process.env.PUBLIC_CARE_REQUESTS_ENABLED !== 'true') return 'p.accepts_new_patients';
+  return publicRequestsConfigured() ? '(p.accepts_new_patients AND public.bilateral_can_receive_public(p.owner_user_id))' : 'false';
+}
+const search = () => `
   AND ($3='' OR strpos(translate(lower(normalize(v.professional_name,NFC)),'áéíóúüñ','aeiouun'),$3)>0)
   AND ($4='' OR p.city=$4)
   AND ($5='' OR p.state=$5)
   AND ($6='' OR p.modality=$6 OR (p.modality='both' AND $6 IN ('in_person','online')))
-  AND ($7::boolean IS NULL OR p.accepts_new_patients=$7)
+  AND ($7::boolean IS NULL OR ${reception()}=$7)
 `;
 const order = 'ORDER BY lower(v.professional_name),p.public_id';
 
-const projection = `
-  SELECT p.owner_user_id,p.public_id,p.city,p.state,p.modality,p.accepts_new_patients,
+const projection = (preview = false) => `
+  SELECT p.owner_user_id,p.public_id,p.city,p.state,p.modality,
+    ${preview ? 'p.accepts_new_patients' : reception()} AS accepts_new_patients,
     v.professional_name,v.professional_title,v.license_number,v.educational_institution,
     (SELECT f.id FROM professional_photographs f
       WHERE f.id=p.current_photo_id AND f.owner_user_id=p.owner_user_id AND f.status='ready') AS photo_id,
@@ -67,7 +73,7 @@ const projection = `
       JOIN professional_general_approaches a ON a.code=pa.approach_code
       WHERE pa.owner_user_id=p.owner_user_id AND a.code=ANY($2::text[]) ORDER BY a.code) AS approaches
 `;
-function publicDTO(row) {
+function publicDTO(row, preview = false) {
   const {public_id, professional_name, professional_title, license_number, educational_institution,
     modality, city, state, photo_id, approaches, accepts_new_patients} = row;
   const phrases = [];
@@ -86,6 +92,7 @@ function publicDTO(row) {
     description: phrases.length ? phrases.join(' · ') : '',
     approaches,
     acceptsNewPatients: accepts_new_patients,
+    ...(!preview && process.env.PUBLIC_CARE_REQUESTS_ENABLED === 'true' ? {requestsAvailable: accepts_new_patients} : {}),
   };
 }
 
@@ -114,21 +121,21 @@ export function listDirectory(query) {
   const filters = [places, approvedApproachCodes, name, city, state, modality, accepting];
   return publicRead(async client => {
     const candidates = (await client.query(`
-      ${projection} ${eligiblePublic} ${search} ${order} LIMIT $8 OFFSET $9
+      ${projection()} ${eligiblePublic} ${search()} ${order} LIMIT $8 OFFSET $9
     `, [...filters, pageSize + 1, (page - 1) * pageSize])).rows;
     if (!candidates.length) return {profiles: [], page, hasMore: false};
     const owners = candidates.map(row => row.owner_user_id);
     await lockPublicAccounts(client, owners);
     const {rows} = await client.query(`
-      ${projection} ${eligiblePublic} ${search} AND p.owner_user_id=ANY($8::text[]) ${order}
+      ${projection()} ${eligiblePublic} ${search()} AND p.owner_user_id=ANY($8::text[]) ${order}
     `, [...filters, owners]);
-    return {profiles: rows.slice(0, pageSize).map(publicDTO), page, hasMore: rows.length > pageSize && page < lastPage};
+    return {profiles: rows.slice(0, pageSize).map(row => publicDTO(row)), page, hasMore: rows.length > pageSize && page < lastPage};
   });
 }
 
 async function findPublic(client, id) {
   return (await client.query(`
-    ${projection} ${eligiblePublic} AND p.public_id=$3
+    ${projection()} ${eligiblePublic} AND p.public_id=$3
   `, [places, approvedApproachCodes, id])).rows[0];
 }
 
@@ -176,14 +183,14 @@ export function getPublicationPreview(actor) {
     const profile = await lockProfessional(client, actor);
     if (!profile) throw fail('Crea primero tu perfil privado.', 404);
     const row = (await client.query(`
-      ${projection},has_current_manual_accreditation(p.owner_user_id) AS current_accreditation
+      ${projection(true)},has_current_manual_accreditation(p.owner_user_id) AS current_accreditation
       FROM professional_publication_profiles p ${credentialSource}
       WHERE p.owner_user_id=$1
     `, [actor.id, approvedApproachCodes])).rows[0];
     return {
       rowVersion: String(profile.row_version),
       approvedName: row?.professional_name ?? null,
-      profile: row?.current_accreditation ? publicDTO(row) : null,
+      profile: row?.current_accreditation ? publicDTO(row, true) : null,
       ready: Boolean(row?.current_accreditation && row.modality && isDirectoryLocation(row.city, row.state)),
       locations: directoryLocations,
     };

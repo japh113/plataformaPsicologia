@@ -879,3 +879,49 @@ Agenda y Mis citas muestran también las primeras citas autorizadas procedentes 
 Las atenciones actuales y el historial se identifican mediante fecha, profesional y estado confirmado. Preparar otra atención envía su propia entrevista y conserva el estado y documentos previos. La desvinculación afecta al acuerdo y el retiro al consentimiento elegido. El expediente clínico integral y el cierre clínico siguen en el hito de continuidad.
 
 Para probar ambos roles, ejecuta `FIRST_CONSULTATION_ENABLED=true bash scripts/clinical-episodes.sh admission-demo` en un destino nuevo. Las cuentas ficticias `bp2@bilateral.invalid` y `bq2@bilateral.invalid` permiten iniciar la vinculación. El profesional también ve el expediente ficticio e independiente de `bq4` en «Mis pacientes». El comando muestra la URL, las cuentas y la contraseña de la demo.
+
+## Solicitudes públicas individuales en el ensayo
+
+[#31](https://github.com/japh113/plataformaPsicologia/issues/31) autoriza la vía iniciada por adultos desde el directorio. Las [decisiones A–E](product/decisions.md#solicitudes-públicas-individuales--decisiones-ae-aprobadas) y la integración de elegibilidad están aprobadas. SQL 024 corresponde a la rama de implementación. El corte de `main` y los estados se mantienen en el [checkpoint](project-checkpoint.md).
+
+| Actor | Operación y resultado |
+| --- | --- |
+| Paciente | `POST /api/care-requests/professional/:publicId` con `operationId` UUID y mensaje opcional. Exige los contactos vigentes verificados y un profesional que pueda recibir. Devuelve una solicitud nueva, el proceso equivalente o un estado de indisponibilidad. |
+| Profesional | `POST /api/care-requests/:id/accept` o `decline` mientras espera respuesta. Puede `withdraw` tras aceptar y antes de confirmar. |
+| Paciente | `POST /api/care-requests/:id/confirm` después de la aceptación o `cancel` en cualquiera de las dos esperas. Confirmar cierra la solicitud y crea el acuerdo en la misma transacción. |
+| Ambas partes | `GET /api/care-requests` devuelve los últimos 100 registros como máximo, priorizando pendientes, con DTO según titularidad, estado y autorización. `GET /api/care-requests/summary` entrega el número de decisiones propias. La desvinculación conserva la ruta existente. |
+
+Las decisiones requieren operación UUID, versión esperada y acción expresa. Aceptar y confirmar exigen la versión y el SHA-256 de las condiciones mostradas. Se guarda el texto exacto al aceptar y se revalida en confirmación. Una modificación sustancial exige un acto nuevo. La lista profesional muestra el nombre que corresponde al estado y su autorización, con el mensaje mientras esté vigente. Un acuerdo completado indica **admisión pendiente**. La ficha, la entrevista y sus permisos siguen en el recorrido existente.
+
+### Persistencia, revocación y privacidad
+
+- [SQL 024](../backend/sql/migrations/024_public_care_requests.sql) admite solo el destino de ensayo vacío. Conserva SQL 001–023 y el ledger previo. El origen exclusivo del acuerdo tiene clave foránea compuesta por participantes y propósito. Los lectores de 020/022 y la desvinculación reconocen ambos orígenes. El acuerdo no escribe relaciones legacy y se aplican AB-23 y todas las condiciones de admisión.
+- Las operaciones comparten el lock bilateral de 013 tras adquirir bloqueos de cuenta, aprobación, perfil público e identidad según corresponda. La transición vuelve a leer el reloj y utiliza la menor fecha aplicable. El índice parcial asegura un solo pendiente por paciente, y se materializan vencimientos antes de reutilizar cupos. Una transacción observadora confirma la cobertura renovada antes de agotar el plazo anterior. Si la observación posterior al COMMIT falla o llega tarde, se conserva el tope anterior.
+- La primera incorporación acreditada de SQL 023 crea una habilitación bilateral explícita. Una restricción previa prevalece. Rehabilitar o renovar conserva la decisión anterior. El directorio proyecta recepción efectiva y la solicitud revalida publicación, recepción y acreditación exacta al crear. El retiro voluntario deja resolubles las solicitudes anteriores. Las revocaciones definitivas y la pérdida por reloj liberan el cupo.
+- La tabla de política del sandbox fija los límites compartidos. Operación y recibo quedan en la misma transacción. Las claves idempotentes guardan una huella HMAC y el resultado mínimo. La preautenticación tiene límite por conexión/proceso, cuerpo de 4 KiB y presupuesto de trabajo concurrente. Las respuestas sensibles llevan `no-store`.
+- AES-256-GCM con clave derivada exclusiva y AAD ligado al UUID protege el mensaje en una tabla propia. El LOGIN bilateral usa rutinas limitadas y el pool ordinario carece de acceso a solicitudes y mensajes. El mensaje sale de la proyección al vencer, terminar o perder la autorización. El procesador local elimina el cifrado terminal en su ciclo de limpieza, con margen máximo de 24 horas mientras el ensayo opera. Conserva la evidencia mínima sin acuerdo 90 días. La disponibilidad del procesador y las retenciones de respaldos y producción requieren una definición posterior.
+
+### Reproducción y evidencia
+
+```bash
+bash scripts/clinical-episodes.sh requests-demo
+```
+
+Abrir la URL de directorio impresa por el wrapper. Cada cuenta utiliza la contraseña ficticia indicada por ese comando.
+
+| Caso | Cuenta de ensayo |
+| --- | --- |
+| Perfil publicado con recepción | `elena@directory.invalid` |
+| Perfil publicado sin recepción, privado y suspendido | `bruno@directory.invalid`, `clara@directory.invalid`, `diana@directory.invalid` |
+| Acreditación vencida | `emilio@directory.invalid` |
+| Paciente verificado y paciente sin verificar | `verificada@requests.invalid`, `sin-verificar@requests.invalid` |
+| Espera profesional, espera del paciente, acuerdo e invitación equivalente | `respuesta@requests.invalid`, `confirmacion@requests.invalid`, `acuerdo@requests.invalid`, `invitacion@requests.invalid` |
+
+1. Abrir el perfil de Elena como visitante y pulsar **Iniciar sesión o registrarme**. Iniciar sesión como `verificada` y comprobar que se retoma el perfil. Elegir **Solicitar atención** y enviar.
+2. Como Elena, usar **Responder solicitudes** desde el inicio, revisar las condiciones y aceptar. Como paciente, usar **Revisar mi solicitud**, leer las condiciones y confirmar.
+3. Abrir **Ficha de atención**. Como profesional, enviar la entrevista inicial desde el recorrido existente. El paciente la recibe en Mi atención.
+4. Ejecutar el comando de limpieza que imprime el wrapper para ese proyecto de ensayo.
+
+La [integración HTTP/PostgreSQL](../backend/test/public-care-requests.integration.test.js) y [Chromium REQ01–REQ03](../scripts/requests-ui-review.cjs) cubren la vía pública, autorización, privacidad, concurrencia y el paso a admisión. Chromium genera capturas de escritorio y móvil en el artifact `ci-browser` del intento correspondiente. Las capturas de [bandeja profesional en escritorio](evidence/public-care-requests/solicitudes-escritorio-bandeja.png) y [confirmación del paciente en móvil](evidence/public-care-requests/solicitudes-movil-confirmacion.png) ocultan el contenido de los mensajes. La auditoría independiente de Work precede a la decisión de integración.
+
+Quedan pendientes en #31 otras vías de vinculación, incluidas invitaciones a personas sin cuenta y solicitudes conjuntas, así como operación real y activación clínica ordinaria.

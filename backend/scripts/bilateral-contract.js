@@ -1,6 +1,6 @@
 // Used only by the explicit migration runner and disposable fixture provisioning.
 const commands=['bilateral_context(text,integer,text,jsonb)','bilateral_command(text,integer,text,jsonb)','bilateral_queue()','bilateral_cleanup()'];
-export async function verifyBilateralContract(client,role,{install=false,linkedPatients=false,careContext=false}={}) {
+export async function verifyBilateralContract(client,role,{install=false,linkedPatients=false,careContext=false,publicRequests=false}={}) {
   if(typeof role!=='string'||!/^[a-z][a-z0-9_]{0,62}$/.test(role))throw new Error('Explicit restricted bilateral LOGIN required');
   const {rows:[guard]}=await client.query(`SELECT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolinherit AND NOT r.rolcreaterole
     AND NOT r.rolcreatedb AND NOT r.rolreplication AND NOT r.rolbypassrls
@@ -21,6 +21,8 @@ export async function verifyBilateralContract(client,role,{install=false,linkedP
   const functions = [...commands];
   if (linkedPatients) functions.push('bilateral_linked_patients(text,integer,double precision)');
   if (careContext) functions.push('bilateral_care_context(text,integer,double precision)');
+  if (publicRequests) functions.push('bilateral_request_context(text,integer,double precision,text,uuid)',
+    'bilateral_request_command(text,integer,double precision,text,jsonb)','bilateral_observe_accreditation(text)','bilateral_request_cleanup()');
   for(const name of functions){
     if(install)await client.query(`GRANT EXECUTE ON FUNCTION public.${name} TO "${role}"`);
     const {rows:[fn]}=await client.query(`SELECT p.prosecdef,p.proconfig,p.proowner::regrole::text AS owner,

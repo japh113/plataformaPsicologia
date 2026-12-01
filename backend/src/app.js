@@ -1,5 +1,6 @@
 import admissionRoutes from './modules/admission/admission.routes.js';
 import bilateralRoutes from './modules/bilateral/bilateral.routes.js';
+import publicRequestRoutes from './modules/bilateral/public-requests.routes.js';
 import express from 'express';
 import cors from 'cors';
 
@@ -20,6 +21,7 @@ const app = express();
 
 app.use(cors({ exposedHeaders: ['Retry-After'] }));
 app.use('/api/bilateral-invitations', bilateralRoutes);
+app.use('/api/care-requests', publicRequestRoutes);
 app.use('/api/admissions', admissionRoutes);
 app.use('/api/directory', directoryRoutes);
 app.use(express.json());

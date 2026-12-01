@@ -1,3 +1,5 @@
+import PublicCareRequests from '../components/PublicCareRequests';
+import {publicCareRequestsEnabled} from '../api/careRequests';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Check, ChevronRight, ClipboardList, Copy, FilePenLine,
@@ -768,14 +770,14 @@ function Invitations({
 }
 
 export default function BilateralInvitationsScreen({
-  currentUser, navigate, showAdmission, receivedInvitations, careOverview, clinical, followUp, upcoming, initialAgreement, initialEpisode, onReturnCalendar,
+  currentUser, navigate, showAdmission, receivedInvitations, careOverview, clinical, followUp, upcoming, initialAgreement, initialEpisode, onReturnCalendar, initialRequests, initialInvitation,
 }) {
   const professional = currentUser.role === 'psychologist';
-  const [page, setPage] = useState(initialAgreement ? 'agreement' : professional ? 'linked' : 'invitations');
-  const [selection, setSelection] = useState(initialAgreement ? { id: initialAgreement } : null);
+  const [page, setPage] = useState(initialAgreement ? 'agreement' : initialInvitation ? 'detail' : initialRequests && publicCareRequestsEnabled ? 'requests' : professional ? 'linked' : 'invitations');
+  const [selection, setSelection] = useState(initialAgreement ? { id: initialAgreement } : initialInvitation ?? null);
   const [registered, setRegistered] = useState(null);
   const headingRef = useRef(null);
-  const focusHeading = useRef(!professional || Boolean(initialAgreement));
+  const focusHeading = useRef(!professional || Boolean(initialAgreement || initialRequests || initialInvitation));
   const refreshReceived = receivedInvitations?.refresh;
 
   function open(target, id = null) {
@@ -791,18 +793,22 @@ export default function BilateralInvitationsScreen({
   }, [page]);
 
   useEffect(() => {
-    if (page === 'invitations') refreshReceived?.();
+    if (page === 'invitations' || page === 'detail') refreshReceived?.();
   }, [page, refreshReceived]);
 
-  const subpage = ['invite', 'reference', 'detail', 'agreement'].includes(page);
+  const subpage = ['invite', 'reference', 'detail', 'agreement', 'requests'].includes(page);
   const unified = showAdmission && unifiedCareEnabled;
   const home = professional ? 'Mis pacientes' : 'Mi atención';
   const directory = professional && page === 'linked' && unified;
   const invite = <button type="button" className={primary} onClick={() => open('invite')}>
     <Plus size={20} aria-hidden="true" /> Invitar paciente
   </button>;
+  const requests = publicCareRequestsEnabled && <button type="button" className={secondary} onClick={() => open('requests')}>
+    {professional ? 'Solicitudes recibidas' : 'Mis solicitudes'}
+  </button>;
   const pageTitle = {
     invite: 'Invitar paciente', reference: 'Generar mi referencia',
+    requests: professional ? 'Solicitudes recibidas' : 'Mis solicitudes de atención',
     detail: 'Invitación de vinculación', agreement: showAdmission && unifiedCareEnabled ? 'Ficha de atención' : 'Acuerdo de vinculación',
   }[page] || home;
 
@@ -816,8 +822,8 @@ export default function BilateralInvitationsScreen({
     {!directory && pageTitle !== 'Ficha de atención' && <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className={`${title} rounded-md ${focus}`}>{pageTitle}</h1>
       {!subpage && (professional
-        ? invite
-        : <button type="button" className={primary} onClick={() => open('reference')}><UserRoundPlus size={20} aria-hidden="true" /> Generar mi referencia</button>)}
+        ? <div className="flex flex-wrap gap-2">{requests}{invite}</div>
+        : <div className="flex flex-wrap gap-2">{requests}<button type="button" className={primary} onClick={() => open('reference')}><UserRoundPlus size={20} aria-hidden="true" /> Generar mi referencia</button></div>)}
     </header>}
     {professional && !subpage && !unified && <nav aria-label="Secciones de Mis pacientes" className="flex flex-wrap gap-2 border-b border-slate-300">
       {[['linked', 'Pacientes vinculados'], ['invitations', 'Invitaciones']].map(([target, label]) =>
@@ -832,13 +838,15 @@ export default function BilateralInvitationsScreen({
       <button type="button" className={secondary} onClick={() => navigate('legacy-patients')}><UserRound size={18} aria-hidden="true" /> Mi seguimiento</button>
     </div>}
     {page === 'linked' && (directory ? <Invitations key="directory" professional showAdmission overview={careOverview}
-      directory={{ ...clinical, currentUser, headingId: 'bilateral-title', headingRef, headerAction: invite }}
+      directory={{ ...clinical, currentUser, headingId: 'bilateral-title', headingRef, headerAction: <div className="flex flex-wrap gap-2">{requests}{invite}</div> }}
       registered={registered} onAgreement={agreement => open('agreement', agreement)} />
       : <LinkedPatients onAgreement={agreement => open('agreement', { id: agreement.agreementId })} onLegacy={() => navigate('legacy-patients')} />)}
     {page === 'invite' && <ProfessionalInvite onRegistered={result => {
       open(unified ? 'linked' : 'invitations');
       setRegistered(result.receiptId);
     }} />}
+    {page === 'requests' && <PublicCareRequests professional={professional}
+      onAgreement={id => open('agreement', {id})} onChange={careOverview?.reload}/>}
     {page === 'reference' && <PatientReference />}
     {['invitations', 'detail', 'agreement'].includes(page) && <Invitations key={page + ':' + (selection?.id ?? selection ?? '')}
       professional={professional} showAdmission={unified} overview={unified ? careOverview : null}
