@@ -1,10 +1,12 @@
 import {Router, json} from 'express';
+import {rateLimit} from 'express-rate-limit';
 import {authenticate} from '../../middlewares/authMiddleware.js';
-import {createPublicAuthLimiter} from '../auth/public-auth-limiter.js';
+import {createPublicAuthLimiter, publicAuthClientKey} from '../auth/public-auth-limiter.js';
 import {errorFor} from './bilateral.policy.js';
 import {publicRequestCommand, requirePublicRequests} from './public-requests.service.js';
 
 const router = Router();
+const peerBudget = {limit: 180, windowMs: 60_000};
 let active = 0;
 function deny(res, error) {
   const safe = errorFor(error);
@@ -15,7 +17,13 @@ router.use((req, res, next) => {
   res.set({'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'});
   try { requirePublicRequests(); next(); } catch (error) { deny(res, error); }
 });
-router.use(createPublicAuthLimiter({limit: 180, windowMs: 60_000}));
+router.use(createPublicAuthLimiter(peerBudget));
+router.use(createPublicAuthLimiter({limit: 600, windowMs: peerBudget.windowMs, clientKey: () => 'care-requests'}));
+router.use(rateLimit({
+  ...peerBudget, keyGenerator: publicAuthClientKey,
+  validate: {keyGeneratorIpFallback: false}, legacyHeaders: false, standardHeaders: 'draft-7',
+  message: {success: false, message: 'Demasiadas solicitudes. Intenta más tarde.'},
+}));
 router.use(json({limit: '4kb', inflate: false}));
 router.use((error, req, res, next) => res.status(error.status === 413 ? 413 : 400).json({success: false, message: 'Entrada no válida.'}));
 router.use((req, res, next) => authenticate(req, res, error => error
