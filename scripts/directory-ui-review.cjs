@@ -168,6 +168,14 @@ async function photoFile(page,color='#3730a3') {
       await shot(page,'oversized-photo-'+size);
       await fileInput.setInputFiles(await photoFile(page));
       const photoRoute=url=>url.pathname==='/api/professional-profile/me/photo';
+      const interruptUpload=route=>route.request().method()==='POST' ? route.abort('failed') : route.continue();
+      await page.route(photoRoute,interruptUpload);
+      try {
+        await button(page,'Guardar fotografía').click();
+        await page.getByRole('alert').filter({hasText:'Se interrumpió la carga de la foto.'}).waitFor();
+        assert.equal(await description.inputValue(),'Presentación ficticia guardada al rechazar una foto.');
+        assert.equal(await save.isEnabled(),true);
+      } finally {await page.unroute(photoRoute,interruptUpload);}
       const rejectUpload=route=>route.request().method()==='POST'
         ? route.fulfill({status:413,json:{success:false,message:'La imagen supera el límite de 5 MiB.'},headers:{'Access-Control-Allow-Origin':'*'}})
         : route.continue();
@@ -290,44 +298,45 @@ async function photoFile(page,color='#3730a3') {
     await button(owner,'Editar información').click();
     await description.fill('Borrador de esta sesión.');
     const other=owners.mobile;
-    let signalRead,releaseRead;
-    const readPending=new Promise(resolve=>{signalRead=resolve;});
-    const continueRead=new Promise(resolve=>{releaseRead=resolve;});
     const profileRoute=url=>url.pathname==='/api/professional-profile/me';
-    const holdRefresh=async route=>{
-      if(route.request().method()==='GET'){
-        signalRead(route.request().url());
-        await continueRead;
+    let competingStatus,interceptionError;
+    const changeBeforeRefresh=async route=>{
+      try {
+        competingStatus=await other.evaluate(async url=>{
+          const headers={Authorization:'Bearer '+localStorage.getItem('psicopanel_auth_token')};
+          const response=await fetch(url,{headers});
+          if(!response.ok)return response.status;
+          const {data}=await response.json();
+          const saved=await fetch(url,{method:'PATCH',headers:{...headers,'Content-Type':'application/json'},
+            body:JSON.stringify({rowVersion:data.profile.rowVersion,description:'Edición de la otra sesión.'})});
+          return saved.status;
+        },route.request().url());
+        await route.continue();
+      } catch(error){
+        interceptionError=error;
+        await route.abort().catch(()=>{});
       }
-      return route.continue();
     };
     await owner.getByText('Gestionar fotografía',{exact:true}).click();
     await owner.getByLabel('Seleccionar fotografía',{exact:true}).setInputFiles(await photoFile(owner));
-    await owner.route(profileRoute,holdRefresh);
+    await owner.route(profileRoute,changeBeforeRefresh,{times:1});
     try {
       await button(owner,'Guardar fotografía').click();
       await owner.getByRole('status').filter({hasText:'Fotografía guardada en privado.'}).waitFor();
-      const apiUrl=await readPending;
-      const status=await other.evaluate(async url=>{
-        const headers={Authorization:'Bearer '+localStorage.getItem('psicopanel_auth_token')};
-        const response=await fetch(url,{headers});
-        if(!response.ok)return response.status;
-        const {data}=await response.json();
-        const saved=await fetch(url,{method:'PATCH',headers:{...headers,'Content-Type':'application/json'},
-          body:JSON.stringify({rowVersion:data.profile.rowVersion,description:'Edición de la otra sesión.'})});
-        return saved.status;
-      },apiUrl);
-      assert.equal(status,200);
+      await owner.getByText('El perfil cambió desde que empezaste a editar.',{exact:false}).waitFor();
+      assert.ifError(interceptionError);
+      assert.equal(competingStatus,200);
     } finally {
-      releaseRead();
-      await owner.unroute(profileRoute,holdRefresh);
+      await owner.unroute(profileRoute,changeBeforeRefresh);
     }
-    await owner.getByText('El perfil cambió desde que empezaste a editar.',{exact:false}).waitFor();
     assert.equal(await button(owner,'Guardar información').isDisabled(),true);
     await owner.getByText('Revisar información guardada',{exact:true}).click();
     await owner.getByText('Edición de la otra sesión.',{exact:true}).waitFor();
     assert.equal(await description.inputValue(),'Borrador de esta sesión.');
     await shot(owner,'draft-version-conflict');
+    await button(owner,'Usar esta versión para mi borrador').click();
+    await button(owner,'Guardar información').click();
+    await owner.getByText('Borrador de esta sesión.',{exact:true}).waitFor();
   });
   await scenario('D306',async()=>{
     await login(reviewer,'reviewer@accreditation.invalid');

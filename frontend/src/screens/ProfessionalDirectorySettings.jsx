@@ -253,7 +253,7 @@ export default function ProfessionalDirectorySettings({name}) {
             {editVersion===null && <button className={secondary} disabled={busy} onClick={()=>setEditVersion(profile.rowVersion)}><Pencil size={16} aria-hidden="true"/> Editar información</button>}
           </div>
           {editVersion!==null ? <>
-            {editConflict && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            {!busy && editConflict && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p role="status" className="text-sm text-amber-950">El perfil cambió desde que empezaste a editar. Tu borrador sigue abierto.</p>
               <details className="space-y-2">
                 <summary className="cursor-pointer text-sm font-semibold text-slate-900">Revisar información guardada</summary>

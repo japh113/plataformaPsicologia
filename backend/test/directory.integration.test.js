@@ -257,6 +257,179 @@ test('D3 anonymous directory and owner publication on isolated PostgreSQL', {
       }
       assert.fail('The anonymous read did not wait for the conflicting account lock.');
     }
+
+    // PostgreSQL executes the actual UPDATE, COMMIT and all reader locks. Only SQL
+    // clock observations made by the application are controlled at the barrier.
+    function instrumentApprovalCommit({beforeCommit,afterCommit,beforeConfirmation,clock=()=>null}) {
+      const getClient=db.getClient;
+      db.getClient=async()=>{
+        const connection=await getClient();
+        let reviewing=false;
+        return {
+          query:async(sql,params=[])=>{
+            if(sql.includes('INSERT INTO professional_manual_reviews'))reviewing=true;
+            if(reviewing && sql==='COMMIT'){
+              await beforeCommit?.();
+              const result=await connection.query(sql,params);
+              await afterCommit?.();
+              return result;
+            }
+            if(sql.includes('WITH observed AS MATERIALIZED'))beforeConfirmation?.();
+            const date=clock();
+            const utcDate="(clock_timestamp() AT TIME ZONE 'UTC')::date";
+            if(date && sql.includes(utcDate)){
+              return connection.query(sql.replaceAll(utcDate,`$${params.length+1}::date`),[...params,date]);
+            }
+            return connection.query(sql,params);
+          },
+          release:()=>connection.release(),
+        };
+      };
+      return ()=>{db.getClient=getClient;};
+    }
+
+    await t.test('old accreditation expiring at the approval commit cannot republish the profile or photo',async()=>{
+      const owner=await seed('boundary','Lucía Frontera','993007');
+      await fixtureAccreditationExpiry(client,owner,{daysUntilExpiry:2});
+      const {deadline}= (await client.query(`
+        SELECT valid_until::text AS deadline FROM professional_credential_validity
+        WHERE owner_user_id=$1 AND credential_version=$2
+      `,[owner.actor.id,owner.version])).rows[0];
+      await preferences(owner,{isPublic:true,acceptsNewPatients:true});
+      const uploaded=await upload(owner,'#554488',{publish:true});
+      const photoUrl=profilePath(owner)+'/photo/'+uploaded.id;
+      await expect(200,photoUrl);
+      const proposal=await expect(200,own+'/accreditation',{actor:owner.actor,method:'POST',
+        body:{rowVersion:(await refresh(owner)).rowVersion,...directoryCredentials('Lucía Aprobada','993007')}});
+      const review=directoryReview((await refresh(owner)).rowVersion);
+      let signalCommit,release,controlledDay=null;
+      const atCommit=new Promise(resolve=>{signalCommit=resolve;});
+      const continueCommit=new Promise(resolve=>{release=resolve;});
+      const restore=instrumentApprovalCommit({
+        beforeCommit:async()=>{signalCommit();await continueCommit;},clock:()=>controlledDay,
+      });
+      let approval,readers=[];
+      try {
+        approval=http(`/professional-reviews/${owner.actor.id}/${proposal.version}/manual-decision`,
+          {actor:admin,method:'POST',body:review});
+        await Promise.race([atCommit,approval.then(()=>assert.fail('Review finished before the COMMIT boundary.'))]);
+        readers=[http(profilePath(owner)),http(photoUrl),http('/directory?name=Lucia')];
+        await waitForReaders(3);
+        controlledDay=deadline;
+        release();
+        assert.equal((await approval).status,200);
+        const [detail,photo,list]=await Promise.all(readers);
+        assert.deepEqual([detail.status,photo.status,list.status],[404,404,200],
+          'Concurrent readers must never observe the replacement as published.');
+        assert.deepEqual(list.payload.data.profiles,[]);
+      } finally {
+        release();
+        await Promise.allSettled([approval,...readers]);
+        restore();
+      }
+      const current=await refresh(owner);
+      assert.deepEqual([current.approvedCredentialVersion,current.isPublic,current.acceptsNewPatients],
+        [proposal.version,false,false]);
+      const {valid,currentBeyondDeadline}= (await client.query(`
+        SELECT has_current_manual_accreditation(v.owner_user_id) AS valid,
+          v.valid_until>$3::date AS "currentBeyondDeadline"
+        FROM professional_credential_validity v WHERE v.owner_user_id=$1 AND v.credential_version=$2
+      `,[owner.actor.id,proposal.version,deadline])).rows[0];
+      assert.ok(valid && currentBeyondDeadline);
+      await expect(404,profilePath(owner));
+      await expect(404,photoUrl);
+      await preferences(owner,{isPublic:true});
+      assert.equal((await expect(200,profilePath(owner))).acceptsNewPatients,false);
+      await expect(200,photoUrl);
+    });
+
+    await t.test('continuous approval preserves the exact independent preferences and rollback preserves the prior decision',async()=>{
+      for(const [index,isPublic,acceptsNewPatients] of [[0,true,true],[1,true,false],[2,false,true]]){
+        const license=String(993010+index);
+        const owner=await seed('continuous-'+index,'Persona Continua',license,{publishes:isPublic,accepts:acceptsNewPatients});
+        const proposal=await expect(200,own+'/accreditation',{actor:owner.actor,method:'POST',
+          body:{rowVersion:(await refresh(owner)).rowVersion,...directoryCredentials('Persona Actualizada',license)}});
+        const before=await refresh(owner);
+        const path=`/professional-reviews/${owner.actor.id}/${proposal.version}/manual-decision`;
+        const review={actor:admin,method:'POST',body:directoryReview(before.rowVersion)};
+        if(index===0){
+          const restore=instrumentApprovalCommit({beforeCommit:()=>{throw new Error('Forced rollback before sending COMMIT');}});
+          try {await expect(503,path,review);} finally {restore();}
+          assert.deepEqual(await refresh(owner),before);
+          const {claim,reviews,decisions,audit}= (await client.query(`
+            SELECT (SELECT credential_version::text FROM professional_manual_license_claims WHERE owner_user_id=$1) AS claim,
+              (SELECT count(*)::int FROM professional_manual_reviews
+                WHERE owner_user_id=$1 AND credential_version=$2) AS reviews,
+              (SELECT count(*)::int FROM professional_credential_decisions
+                WHERE owner_user_id=$1 AND credential_version=$2) AS decisions,
+              (SELECT count(*)::int FROM audit_logs
+                WHERE target_user_id=$1 AND entity_id=$2::text AND action='professional_credential_decided') AS audit
+          `,[owner.actor.id,proposal.version])).rows[0];
+          assert.deepEqual([claim,reviews,decisions,audit],[owner.version,0,0,0]);
+          assert.equal((await expect(200,profilePath(owner))).professionalName,'Persona Continua');
+        }
+        await expect(200,path,review);
+        const approved=await refresh(owner);
+        assert.deepEqual([approved.approvedCredentialVersion,approved.isPublic,approved.acceptsNewPatients],
+          [proposal.version,isPublic,acceptsNewPatients]);
+        if(isPublic){
+          const visible=await expect(200,profilePath(owner));
+          assert.deepEqual([visible.professionalName,visible.acceptsNewPatients],['Persona Actualizada',acceptsNewPatients]);
+        } else await expect(404,profilePath(owner));
+      }
+    });
+
+    await t.test('post-commit confirmation leaves later owner choices and account revocation intact',async()=>{
+      for(const [index,condition] of ['owner','account','validity','error'].entries()){
+        const license=String(993020+index);
+        const owner=await seed('continuity-fence-'+index,'Persona del Ensayo',license,{publishes:true,accepts:true});
+        const proposal=await expect(200,own+'/accreditation',{actor:owner.actor,method:'POST',
+          body:{rowVersion:(await refresh(owner)).rowVersion,...directoryCredentials('Persona Revisada',license)}});
+        const review=directoryReview((await refresh(owner)).rowVersion);
+        let signalCommitted,release;
+        const committed=new Promise(resolve=>{signalCommitted=resolve;});
+        const continueReply=new Promise(resolve=>{release=resolve;});
+        const restore=instrumentApprovalCommit({
+          afterCommit:async()=>{signalCommitted();await continueReply;},
+          beforeConfirmation:()=>{
+            if(condition==='error')throw new Error('Forced loss of the confirmation query');
+          },
+        });
+        let approval;
+        try {
+          approval=http(`/professional-reviews/${owner.actor.id}/${proposal.version}/manual-decision`,
+            {actor:admin,method:'POST',body:review});
+          await Promise.race([committed,approval.then(()=>assert.fail('Approval completed before the controlled acknowledgement.'))]);
+          const hidden=await refresh(owner);
+          assert.deepEqual([hidden.approvedCredentialVersion,hidden.isPublic,hidden.acceptsNewPatients],
+            [proposal.version,false,false]);
+          await expect(404,profilePath(owner));
+          if(condition==='owner'){
+            await preferences(owner,{acceptsNewPatients:true});
+          } else if(condition==='account'){
+            await changeFixtureAccount(owner.actor.id,'suspended');
+            await changeFixtureAccount(owner.actor.id,'active');
+            owner.actor.sessionVersion=(await client.query('SELECT session_version FROM users WHERE id=$1',
+              [owner.actor.id])).rows[0].session_version;
+            assert.equal((await refresh(owner)).rowVersion,hidden.rowVersion);
+          } else if(condition==='validity'){
+            await fixtureAccreditationExpiry(client,{...owner,version:proposal.version});
+            assert.equal((await refresh(owner)).rowVersion,hidden.rowVersion);
+          }
+          release();
+          assert.equal((await approval).status,200);
+          const result=await refresh(owner);
+          assert.deepEqual([result.approvedCredentialVersion,result.isPublic,result.acceptsNewPatients],
+            [proposal.version,false,condition==='owner']);
+          await expect(404,profilePath(owner));
+        } finally {
+          release();
+          await Promise.allSettled([approval]);
+          restore();
+        }
+      }
+    });
+
     await t.test('suspension wins against concurrent publication and anonymous list, profile and photo reads',async()=>{
       const {rowVersion}=await refresh(privateOwner);
       await client.query('BEGIN');

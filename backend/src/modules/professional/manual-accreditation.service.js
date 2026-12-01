@@ -187,12 +187,12 @@ async function recordReview(client, actor, owner, version, review, validUntil) {
   return id;
 }
 
-export const decideManualAccreditation = (actor, owner, version, body, mode) => {
+export const decideManualAccreditation = async (actor, owner, version, body, mode) => {
   decimal(version);
   const review = validateReview(body, mode);
   const impact = validatePriorImpact(body.priorImpact, review, mode);
-  return transaction(async client => {
-    const {profile, legacy} = await lock(client, actor, owner, {review: true});
+  const {decision, carry} = await transaction(async client => {
+    const {profile, legacy, ownerSessionVersion} = await lock(client, actor, owner, {review: true});
     const storedVersion = mode === 'revalidation' ? profile?.approved_credential_version : profile?.pending_credential_version;
     if (storedVersion !== version || String(profile.row_version) !== review.rowVersion) {
       throw fail('La solicitud cambió. Vuelve a abrirla antes de resolver.', 409);
@@ -210,10 +210,9 @@ export const decideManualAccreditation = (actor, owner, version, body, mode) => 
     if (review.checkedOn > today || impact?.review.checkedOn > today || (review.grantsValidity && validUntil <= today)) {
       throw fail('La fecha de comprobación debe ser actual y permitir una acreditación vigente.');
     }
-    // A newly approved version can replace the public snapshot only while the previous
-    // accreditation is still current. Expiry alone doesn't run a database trigger.
+    const approved = mode === 'proposal' && review.outcome === 'approved';
     let priorValidUntil = null;
-    if (mode === 'proposal' && review.grantsValidity && (profile.is_public || profile.accepts_new_patients)) {
+    if (approved && legacy.approval_status === 'active' && (profile.is_public || profile.accepts_new_patients)) {
       const prior = (await client.query(`
         SELECT valid_until::text FROM professional_credential_validity
         WHERE owner_user_id=$1 AND credential_version=$2 AND has_current_manual_accreditation($1)
@@ -236,22 +235,65 @@ export const decideManualAccreditation = (actor, owner, version, body, mode) => 
       review.message, review.grantsValidity ? id : null, review.grantsValidity ? review.checkedOn : null,
       review.grantsValidity ? validUntil : null]);
 
-    await client.query(`
-      WITH preference AS (
-        SELECT $3 AND ($5::date IS NULL OR $5<=(clock_timestamp() AT TIME ZONE 'UTC')::date) AS reset
-      )
+    // Commit the new accreditation with visibility and reception off. Readers can
+    // see the new credential only after continuity has been confirmed separately.
+    const {row_version: rowVersion} = (await client.query(`
       UPDATE professional_publication_profiles SET
         pending_credential_version=CASE WHEN $2 THEN NULL ELSE pending_credential_version END,
         approved_credential_version=CASE WHEN $3 THEN $4::bigint ELSE approved_credential_version END,
-        is_public=CASE WHEN preference.reset THEN false ELSE is_public END,
-        accepts_new_patients=CASE WHEN preference.reset THEN false ELSE accepts_new_patients END,
+        is_public=CASE WHEN $3 THEN false ELSE is_public END,
+        accepts_new_patients=CASE WHEN $3 THEN false ELSE accepts_new_patients END,
         row_version=row_version+1
-      FROM preference WHERE owner_user_id=$1
-    `, [owner, terminal, review.outcome === 'approved', version, priorValidUntil]);
+      WHERE owner_user_id=$1 RETURNING row_version::text
+    `, [owner, terminal, approved, version])).rows[0];
     await audit(client, actor, owner, version, 'professional_credential_decided', {outcome: review.outcome});
-    return {outcome: review.outcome, accountApprovalNeeded: review.grantsValidity && legacy.approval_status === 'pending_review'};
+    return {
+      decision:{outcome:review.outcome,accountApprovalNeeded:review.grantsValidity && legacy.approval_status === 'pending_review'},
+      carry:priorValidUntil ? {priorValidUntil,ownerSessionVersion,rowVersion,reviewId:id,
+        isPublic:profile.is_public,acceptsNewPatients:profile.accepts_new_patients} : null,
+    };
   });
+  if(carry){
+    try {
+      await restoreContinuousPreferences(actor,owner,version,carry);
+    } catch {
+      // The approval is already committed. If confirmation cannot be completed,
+      // the original transaction left the preferences off.
+    }
+  }
+  return decision;
 };
+
+function restoreContinuousPreferences(actor, owner, version, carry) {
+  return transaction(async client=>{
+    await client.query("SET LOCAL lock_timeout='750ms'; SET LOCAL statement_timeout='2500ms'");
+    const {profile,legacy,ownerSessionVersion}=await lock(client,actor,owner,{review:true});
+    if(legacy.approval_status!=='active' || ownerSessionVersion!==carry.ownerSessionVersion ||
+      profile?.row_version!==carry.rowVersion || profile.approved_credential_version!==version)return;
+    const validity=await client.query(`
+      SELECT 1 FROM professional_credential_validity
+      WHERE owner_user_id=$1 AND credential_version=$2 AND evidence_reference=$3 AND row_version=0
+      FOR SHARE
+    `,[owner,version,carry.reviewId]);
+    if(!validity.rowCount)return;
+    // The first COMMIT has returned, so this database date bounds when its changes
+    // became visible. A later account, profile or validity change defeats the fence.
+    const {rows}=await client.query(`
+      WITH observed AS MATERIALIZED (SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date AS day)
+      UPDATE professional_publication_profiles p
+      SET is_public=$2,accepts_new_patients=$3,row_version=p.row_version+1
+      FROM observed
+      WHERE p.owner_user_id=$1 AND observed.day<$4::date AND has_current_manual_accreditation($1)
+      RETURNING observed.day::text AS "confirmedOn"
+    `,[owner,carry.isPublic,carry.acceptsNewPatients,carry.priorValidUntil]);
+    if(rows.length){
+      await audit(client,actor,owner,version,'professional_publication_preferences_changed',{
+        isPublic:carry.isPublic,acceptsNewPatients:carry.acceptsNewPatients,
+        priorValidUntil:carry.priorValidUntil,confirmedOn:rows[0].confirmedOn,
+      });
+    }
+  });
+}
 
 async function claimLicense(client, owner, version) {
   try {

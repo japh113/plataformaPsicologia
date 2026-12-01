@@ -52,14 +52,14 @@ export async function seedDirectoryProfessional(client, {slug, name, license, pa
   return {actor,email,publicId:profile.publicId,version,credentials};
 }
 
-export async function fixtureAccreditationExpiry(client, owner, {keepPreferences = false} = {}) {
+export async function fixtureAccreditationExpiry(client, owner, {keepPreferences = false, daysUntilExpiry = 0} = {}) {
   await client.query(`
     WITH expired AS (
       INSERT INTO professional_manual_reviews(owner_user_id,credential_version,reviewer_user_id,reviewer_role,
         outcome,owner_message,source_code,checked_on,source_reference,license_result,holder_result,
         title_result,institution_result,identity_method,identity_result)
       VALUES($1,$2,$3,'admin','revalidated','Ensayo de vencimiento','simulated_registry',
-        (clock_timestamp() AT TIME ZONE 'UTC')::date - interval '12 months','SIM-EXPIRY',
+        ((clock_timestamp() AT TIME ZONE 'UTC')::date + $4::integer) - interval '12 months','SIM-EXPIRY',
         'matches','matches','matches','matches','simulated_official_id','matches')
       RETURNING id,checked_on
     )
@@ -68,7 +68,7 @@ export async function fixtureAccreditationExpiry(client, owner, {keepPreferences
       valid_until=(expired.checked_on + interval '12 months')::date,
       row_version=v.row_version+1
     FROM expired WHERE v.owner_user_id=$1 AND v.credential_version=$2
-  `,[owner.actor.id,owner.version,directoryReviewer.id]);
+  `,[owner.actor.id,owner.version,directoryReviewer.id,daysUntilExpiry]);
   if (keepPreferences) {
     // Model the flags surviving passage of time, which doesn't execute SQL triggers.
     await client.query(`
