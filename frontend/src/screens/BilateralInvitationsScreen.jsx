@@ -1,4 +1,5 @@
 import PublicCareRequests from '../components/PublicCareRequests';
+import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import {publicCareRequestsEnabled} from '../api/careRequests';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -770,7 +771,7 @@ function Invitations({
 }
 
 export default function BilateralInvitationsScreen({
-  currentUser, navigate, showAdmission, receivedInvitations, careOverview, clinical, followUp, upcoming, initialAgreement, initialEpisode, onReturnCalendar, initialRequests, initialInvitation,
+  currentUser, navigate, showAdmission, receivedInvitations, careOverview, clinical, followUp, upcoming, initialAgreement, initialEpisode, onReturnCalendar, initialRequests, initialInvitation, directoryEnabled,
 }) {
   const professional = currentUser.role === 'psychologist';
   const [page, setPage] = useState(initialAgreement ? 'agreement' : initialInvitation ? 'detail' : initialRequests && publicCareRequestsEnabled ? 'requests' : professional ? 'linked' : 'invitations');
@@ -823,7 +824,13 @@ export default function BilateralInvitationsScreen({
       <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className={`${title} rounded-md ${focus}`}>{pageTitle}</h1>
       {!subpage && (professional
         ? <div className="flex flex-wrap gap-2">{requests}{invite}</div>
-        : <div className="flex flex-wrap gap-2">{requests}<button type="button" className={primary} onClick={() => open('reference')}><UserRoundPlus size={20} aria-hidden="true" /> Generar mi referencia</button></div>)}
+        : <div className="flex flex-wrap gap-2">
+          {directoryEnabled && <PatientDirectoryLink prominent />}
+          {requests}
+          <button type="button" className={directoryEnabled ? secondary : primary} onClick={() => open('reference')}>
+            <UserRoundPlus size={20} aria-hidden="true" /> Generar mi referencia
+          </button>
+        </div>)}
     </header>}
     {professional && !subpage && !unified && <nav aria-label="Secciones de Mis pacientes" className="flex flex-wrap gap-2 border-b border-slate-300">
       {[['linked', 'Pacientes vinculados'], ['invitations', 'Invitaciones']].map(([target, label]) =>

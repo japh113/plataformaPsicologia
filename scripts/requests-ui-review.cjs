@@ -103,6 +103,28 @@ async function decide(page, card, label) {
     await invited.close();
   });
 
+  await scenario('REQ04', async () => {
+    for (const [width, size] of [[1440, 'escritorio'], [390, 'movil']]) {
+      const signedIn = await pageFor(width);
+      await signedIn.goto(base);
+      await enter(signedIn, 'verificada@requests.invalid');
+      const search = link(signedIn, 'Buscar psicólogos');
+      await search.waitFor();
+      await capture(signedIn, 'buscar-psicologos-inicio-' + size);
+      await search.focus();
+      await signedIn.keyboard.press('Enter');
+      await heading(signedIn, 'Directorio profesional').waitFor();
+      await link(signedIn, 'Ver perfil de Elena Robles').click();
+      await button(signedIn, 'Solicitar atención').waitFor();
+      await link(signedIn, 'Acceder a PsicoPanel').click();
+      await button(signedIn, 'Mi atención').click();
+      await heading(signedIn, 'Mi atención').waitFor();
+      await search.click();
+      await heading(signedIn, 'Directorio profesional').waitFor();
+      await signedIn.close();
+    }
+  });
+
   await scenario('REQ02', async () => {
     await patient.goto(base + professionalPath);
     await link(patient, 'Iniciar sesión o registrarme').click();
@@ -128,6 +150,8 @@ async function decide(page, card, label) {
 
     await psychologist.goto(base);
     await enter(psychologist, 'elena@directory.invalid');
+    await button(psychologist, 'Responder solicitudes').waitFor();
+    assert.equal(await link(psychologist, 'Buscar psicólogos').count(), 0);
     await button(psychologist, 'Responder solicitudes').click();
     await heading(psychologist, 'Solicitudes recibidas').waitFor();
     const pending = selectedCard(psychologist, 'verificada Ficticia');

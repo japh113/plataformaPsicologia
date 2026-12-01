@@ -1,4 +1,6 @@
 import PatientFollowUpNotice from '../components/PatientFollowUpNotice';
+import PatientDirectoryLink from '../components/PatientDirectoryLink';
+import { secondary } from '../components/professional/fields';
 import { getPatientFollowUpGroups } from '../utils/patientFollowUp';
 import React from 'react';
 import { Activity, AlertCircle, ArrowRight, Bell, Calendar, CheckSquare, ClipboardList, FileText, User } from 'lucide-react';
@@ -206,6 +208,7 @@ const PsychologistCareRelationshipPanel = ({ relationships }) => <ExistingRelati
 export default function DashboardScreen({
   currentUser,
   bilateralInvitationsEnabled = false,
+  directoryEnabled = false,
   patients,
   appointments,
   reminders,
@@ -247,6 +250,7 @@ export default function DashboardScreen({
   const followUp = getPatientFollowUpGroups(patientProfile);
   const totalConsultations = followUp.consultations.length;
   const hasLegacyRelationship = careRelationships.some(relationship => relationship.status === 'active');
+  const directoryIsPrimary = directoryEnabled && !hasLegacyRelationship;
   const patientTaskGroups = !patientProfile?.seguimiento ? (patientProfile?.tareas?.length ? [{
     id: 'available', tasks: patientProfile.tareas, title: 'Tus tareas',
   }] : []) : [
@@ -270,8 +274,10 @@ export default function DashboardScreen({
               <p className="text-xs uppercase tracking-[0.18em] text-indigo-600 font-black">Tu siguiente paso</p>
               {!hasLegacyRelationship ? (
                 <>
-                  <h3 className="mt-2 text-xl font-black text-slate-900">Tu cuenta está registrada</h3>
-                  <p className="mt-2 text-sm text-slate-500">Puedes verificar tus contactos y administrar tu identidad.</p>
+                  <h3 className="mt-2 text-xl font-black text-slate-900">{directoryEnabled ? 'Encuentra un profesional' : 'Tu cuenta está registrada'}</h3>
+                  <p className="mt-2 text-sm text-slate-600">{directoryEnabled
+                    ? 'Consulta perfiles por ubicación y modalidad de atención.'
+                    : 'Puedes verificar tus contactos y administrar tu identidad.'}</p>
                 </>
               ) : nextAppointment ? (
                 <>
@@ -300,6 +306,7 @@ export default function DashboardScreen({
             </div>
 
             <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-auto">
+              {directoryEnabled && <PatientDirectoryLink prominent={directoryIsPrimary} />}
               <button
                 onClick={onViewAppointments}
                 className="inline-flex items-center justify-center rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
@@ -307,7 +314,8 @@ export default function DashboardScreen({
                 Ver mi agenda
               </button>
               {patientProfile && (
-                <button onClick={() => onOpenPatient(patientProfile)} className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700">
+                <button onClick={() => onOpenPatient(patientProfile)} className={directoryIsPrimary ? secondary
+                  : 'inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700'}>
                   Abrir mi expediente
                 </button>
               )}

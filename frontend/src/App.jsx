@@ -1839,6 +1839,7 @@ export default function App({onRestrictedSession}) {
       </section>;
       return <BilateralInvitationsScreen key={JSON.stringify([currentUser.id, invitationSession, calendarSelection?.agreementId, calendarSelection?.episodeId, requestEntry, careProcess?.id])} currentUser={currentUser}
         receivedInvitations={patientCare ? receivedInvitations : null}
+        directoryEnabled={directoryEnabled}
         navigate={navigateFromMenu} careOverview={careOverview} showAdmission={import.meta.env?.VITE_ADMISSION_ENABLED === 'true'}
         initialRequests={requestEntry > 0}
         initialInvitation={careProcess?.mode === 'invitacion' ? careProcess.id : undefined}
@@ -1909,6 +1910,7 @@ export default function App({onRestrictedSession}) {
         <DashboardScreen
           currentUser={currentUser}
           bilateralInvitationsEnabled={patientCare}
+          directoryEnabled={directoryEnabled}
           patients={pacientes}
           appointments={isPsychologist ? todayAppointments : appointments}
           reminders={reminders}
