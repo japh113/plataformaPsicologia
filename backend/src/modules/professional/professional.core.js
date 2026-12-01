@@ -33,7 +33,7 @@ export const lockProfessionalContext=async(client,actor,owner=actor.id,{review=f
   ensureAccountCanAuthenticate({id:owner,isActive:target.is_active,role:target.role,
     psychologistStatus:(review || onboarding) && pendingOnboarding ? 'active' : legacy?.approval_status},env);
   const profile = (await client.query('SELECT * FROM professional_publication_profiles WHERE owner_user_id=$1 FOR UPDATE',[owner])).rows[0] || null;
-  return { profile, legacy, pendingOnboarding };
+  return { profile, legacy, pendingOnboarding, ownerSessionVersion:target.session_version };
 };
 export const lockProfessional=async(...args)=>(await lockProfessionalContext(...args)).profile;
 export const expectVersion=(profile,expected)=>{
