@@ -214,10 +214,39 @@ async function decide(page, card, label) {
     await button(patient, 'Revisar mi solicitud').click();
     const pending = selectedCard(patient, 'Elena Robles');
     await pending.getByText('Solicitud aceptada: confirma tu vinculación', {exact:true}).waitFor();
+    await pending.getByText(sampleMessage, {exact:true}).waitFor();
     await capture(patient, 'solicitudes-movil-confirmacion');
-    await decide(patient, pending, 'Confirmar mi vinculación');
-    await patient.getByText('Vinculación completada. La admisión está pendiente.', {exact:true}).waitFor();
-    assert.equal(await patient.getByText(sampleMessage, {exact:true}).count(), 0);
+    // Keep the previous list on screen until the UI handles the successful mutation.
+    const listRefresh = await patient.evaluateHandle(() => {
+      const fetch = window.fetch;
+      const gate = Promise.withResolvers();
+      const listRefresh = {
+        held: false,
+        release() {
+          window.fetch = fetch;
+          gate.resolve();
+        },
+      };
+      window.fetch = async (url, options) => {
+        if (typeof url === 'string' && new URL(url, location.href).pathname === '/api/care-requests' && !options?.method) {
+          listRefresh.held = true;
+          await gate.promise;
+        }
+        return fetch(url, options);
+      };
+      return listRefresh;
+    });
+    try {
+      await decide(patient, pending, 'Confirmar mi vinculación');
+      await patient.getByText('Vinculación completada. La admisión está pendiente.', {exact:true}).waitFor();
+      assert.equal(await listRefresh.evaluate(gate => gate.held), true, 'REQ03: the request list refresh must be held');
+      assert.equal(await patient.getByText(sampleMessage, {exact:true}).count(), 0,
+        'REQ03: confirmed request message must disappear before the held list refresh');
+      await capture(patient, 'solicitudes-movil-vinculacion');
+    } finally {
+      await listRefresh.evaluate(gate => gate.release());
+      await listRefresh.dispose();
+    }
     await button(patient, 'Abrir ficha de atención').click();
     await heading(patient, 'Ficha de atención').waitFor();
     await heading(patient, 'Elena Robles').waitFor();

@@ -25,18 +25,25 @@ const confirmations = {
   cancel: ['Cancelar solicitud', 'Se cerrará la solicitud y liberarás tu cupo. Se mantienen los plazos para solicitar al mismo profesional.'],
   withdraw: ['Retirar aceptación', 'Se cerrará la solicitud y el paciente ya no podrá confirmar la vinculación.'],
 };
+const terminalStatusByAction = {
+  confirm: 'completed',
+  decline: 'declined',
+  cancel: 'cancelled',
+  withdraw: 'withdrawn',
+};
 const deadline = new Intl.DateTimeFormat('es-MX', {dateStyle: 'medium', timeStyle: 'short'});
 const isPending = status => status === 'requested' || status === 'awaiting_confirmation';
 
 function RequestCard({item, professional, onChange, onAgreement, onNotice, now}) {
   const [decision, setDecision] = useState('');
   const [consented, setConsented] = useState(false);
+  const [confirmedStatus, setConfirmedStatus] = useState(null);
   const dialog = useRef(null);
   const {act, busy, error} = useCareAction(() => {});
   const expires = Date.parse(item.expiresAt);
   const effectiveDeadline = Math.min(expires, Date.parse(item.coverageUntil ?? item.expiresAt));
-  const status = isPending(item.status) && effectiveDeadline <= now
-    ? (expires <= effectiveDeadline ? 'expired' : 'invalidated') : item.status;
+  const status = confirmedStatus ?? (isPending(item.status) && effectiveDeadline <= now
+    ? (expires <= effectiveDeadline ? 'expired' : 'invalidated') : item.status);
   const pending = isPending(status);
   const needsAction = professional ? status === 'requested' : status === 'awaiting_confirmation';
   const name = professional ? item.patientName || 'Solicitante' : item.professionalName;
@@ -61,6 +68,7 @@ function RequestCard({item, professional, onChange, onAgreement, onNotice, now})
       ...(consent && {conditionsVersion: item.conditionsVersion, conditionsHash: item.conditionsHash}),
     });
     if (success) {
+      setConfirmedStatus(terminalStatusByAction[decision] ?? null);
       dialog.current?.close();
       onNotice(decision === 'confirm' ? 'Vinculación completada. La admisión está pendiente.' : 'Solicitud actualizada.');
     }
