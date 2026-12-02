@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
 import { ClipboardList, FileCheck2, Settings2, UsersRound } from 'lucide-react';
 import { CareDisclosure } from './CareDisclosure';
@@ -10,6 +10,7 @@ import { careActionLabel, careChecklist, careProgress, episodeTitle, firstConsul
 
 const section = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5';
 const defaultTemplate = 'fictional-initial-interview-v1';
+const contextRefreshGapMs = 4000;
 
 function ReadMessage({ read, loadingText }) {
   if (read.error) return <p role="alert">{read.error}</p>;
@@ -173,11 +174,18 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const [selection, setSelection] = useState(initialEpisode ?? '');
   const episodeLabel = useId();
   const reload = admissions.reload;
+  const lastRefresh = useRef(0);
+  const refreshContext = useCallback(() => {
+    lastRefresh.current = Date.now();
+    return reload(true);
+  }, [reload]);
   const onChange = useCallback(async () => {
-    await reload(true);
+    await refreshContext();
     void onOverviewChange?.();
-  }, [reload, onOverviewChange]);
-  useVisibleCareRefresh(() => { if (!admissions.loading) return reload(true); });
+  }, [refreshContext, onOverviewChange]);
+  useVisibleCareRefresh(() => {
+    if (!admissions.loading && Date.now() - lastRefresh.current >= contextRefreshGapMs) return refreshContext();
+  });
   const assigned = admissions.data?.assignments;
   const assignedIds = new Set(assigned?.map(item => item.episodeId));
   const unassigned = admissions.data?.preparations?.filter(item => !assignedIds.has(item.episodeId)) ?? [];

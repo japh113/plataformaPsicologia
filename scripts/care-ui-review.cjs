@@ -516,6 +516,35 @@ async function main() {
       await checkComparison(clinician);
       await screenshot('11-aclaracion-comparada', clinician);
       await summary(clinician, /^Ver versiones anteriores$/).waitFor();
+
+      // The focus events belong to this clinical context, which closes below.
+      const contextReads = await clinician.waitForFunction(() => {
+        const fetch = window.fetch;
+        const now = Date.now;
+        let time = now() + 5000;
+        let reads = 0;
+        window.fetch = (url, options) => {
+          if (options?.method === 'POST' && new URL(url, location.href).pathname === '/api/admissions/care-context') reads++;
+          return fetch(url, options);
+        };
+        try {
+          Date.now = () => time;
+          window.dispatchEvent(new Event('focus'));
+          if (reads === 0) return null;
+          const first = reads;
+          time += 500;
+          window.dispatchEvent(new Event('focus'));
+          const recent = reads;
+          time += 4500;
+          window.dispatchEvent(new Event('focus'));
+          return [first, recent, reads];
+        } finally {
+          Date.now = now;
+          window.fetch = fetch;
+        }
+      });
+      assert.deepEqual(await contextReads.jsonValue(), [1, 1, 2], 'CARE03: recent foreground events share a read and a later focus revalidates');
+      await contextReads.dispose();
     } finally {
       await clinician.context().close();
       await owner.context().close();
