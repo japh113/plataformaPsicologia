@@ -53,11 +53,16 @@ const outcomes = {
   conditions_changed: [409, 'Las condiciones cambiaron y ya no puedes usar esta solicitud. Actualiza la vista.'],
 };
 
-function requestDTO(row, messageKey) {
+function messageDeadline(expiresAt, coverageUntil) {
+  return Math.min(Date.parse(expiresAt), Date.parse(coverageUntil));
+}
+
+function requestDTO(row, messageKey, sessionDeadline) {
   const {envelope, messageAccreditedUntil, ...safe} = row;
-  const messageVisible = envelope && Math.min(Date.parse(row.expiresAt), Date.parse(messageAccreditedUntil)) > Date.now();
   if (messageAccreditedUntil) safe.coverageUntil = messageAccreditedUntil;
-  if (messageVisible) safe.message = openEmail(envelope, row.id, messageKey);
+  if (envelope && Math.min(messageDeadline(row.expiresAt, messageAccreditedUntil), sessionDeadline) > Date.now()) {
+    safe.message = openEmail(envelope, row.id, messageKey);
+  }
   if (safe.status === 'requested' && safe.actionsAvailable) {
     safe.conditionsText = conditionsText(safe.professionalName);
     safe.conditionsVersion = conditionsVersion;
@@ -70,6 +75,7 @@ export async function publicRequestCommand(actor, op, input, id) {
   const {key, messageKey} = requirePublicRequests();
   const body = validateRequest(op, input, id);
   const args = [actor.id, actor.sessionVersion, actor.sessionExpiresAt, op];
+  const sessionDeadline = actor.sessionExpiresAt * 1000;
   const p = {id};
   if (op !== 'list' && op !== 'summary') {
     const {message, ...command} = body;
@@ -84,13 +90,23 @@ export async function publicRequestCommand(actor, op, input, id) {
     if (op !== 'list' && op !== 'summary') {
       const {rows: [{data: context}]} = await client.query('SELECT public.bilateral_request_context($1,$2,$3,$4,$5) AS data', [...args, id]);
       Object.assign(p, binding(context));
+      // An unknown target may become visible to a later statement. Do not acquire
+      // its account/profile locks after the first context took the bilateral lock.
+      if (op === 'create' && context.professional === null) p.id = null;
       if (consent.has(op) && context.requestProfessionalName) p.conditionsText = conditionsText(context.requestProfessionalName);
     }
     const {rows: [{data}]} = await client.query('SELECT public.bilateral_request_command($1,$2,$3,$4,$5::jsonb) AS data', [...args, JSON.stringify(p)]);
-    return data;
+    // The SQL authorization and decryption share the transaction's bilateral lock.
+    return op === 'list' ? data.map(row => requestDTO(row, messageKey, sessionDeadline)) : data;
   });
-  if (Date.now() >= actor.sessionExpiresAt * 1000) throw fail('Sesión no válida. Inicia sesión nuevamente.', 401);
-  if (op === 'list') return result.map(row => requestDTO(row, messageKey));
+  const now = Date.now();
+  if (now >= sessionDeadline) throw fail('Sesión no válida. Inicia sesión nuevamente.', 401);
+  if (op === 'list') {
+    for (const row of result) {
+      if (!(messageDeadline(row.expiresAt, row.coverageUntil) > now)) delete row.message;
+    }
+    return result;
+  }
   const outcome = outcomes[result.status];
   if (outcome) throw fail(outcome[1], outcome[0]);
   return result;

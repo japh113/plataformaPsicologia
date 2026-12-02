@@ -21,7 +21,7 @@ async function pageFor(width) {
     const status = response.status();
     if (status >= 400) survey.events.push({scenario: active, kind: 'http', status,
       expected: path.startsWith('/api/care-requests/professional/') &&
-        (active === 'REQ01' && status === 403 || active === 'REQ02' && status === 503),
+        (['REQ01', 'REQ05'].includes(active) && status === 403 || active === 'REQ02' && status === 503),
     });
   });
   return page;
@@ -122,6 +122,50 @@ async function decide(page, card, label) {
       await search.click();
       await heading(signedIn, 'Directorio profesional').waitFor();
       await signedIn.close();
+    }
+  });
+
+  await scenario('REQ05', async () => {
+    for (const [width, size] of [[1440, 'escritorio'], [390, 'movil']]) {
+      const unverified = await pageFor(width);
+      await unverified.goto(base + professionalPath);
+      await link(unverified, 'Iniciar sesión o registrarme').click();
+      await enter(unverified, 'sin-verificar@requests.invalid');
+      await unverified.waitForURL(base + professionalPath);
+      await button(unverified, 'Solicitar atención').click();
+      const draft = unverified.getByLabel('Mensaje opcional');
+      await draft.fill(sampleMessage);
+      let submissions = 0;
+      unverified.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/care-requests/professional/')) {
+          submissions++;
+        }
+      });
+      await button(unverified, 'Enviar solicitud').click();
+      const verify = button(unverified, 'Ir a Mi cuenta y verificar mis datos');
+      await verify.waitFor();
+      assert.equal(await draft.inputValue(), sampleMessage);
+      await verify.click();
+      const dialog = unverified.getByRole('dialog', {name: '¿Ir a verificar tus datos?'});
+      await dialog.getByText(/se descartará el mensaje/).waitFor();
+      await capture(unverified, 'verificar-borrador-' + size);
+      await button(dialog, 'Seguir editando').click();
+      await dialog.waitFor({state: 'hidden'});
+      assert.equal(await draft.inputValue(), sampleMessage);
+      assert.equal(await verify.evaluate(button => document.activeElement === button), true);
+      await verify.click();
+      await link(dialog, 'Continuar y descartar mensaje').click();
+      const returnLink = link(unverified, 'Volver al perfil profesional');
+      await returnLink.waitFor();
+      assert.equal(await returnLink.getAttribute('href'), professionalPath);
+      await returnLink.click();
+      await button(unverified, 'Solicitar atención').click();
+      assert.equal(await draft.inputValue(), '');
+      assert.equal(submissions, 1);
+      assert.ok(await unverified.evaluate(text =>
+        !window.location.href.includes(text) && !JSON.stringify(history.state).includes(text) &&
+        [localStorage, sessionStorage].every(storage => !Object.values(storage).some(value => value.includes(text))), sampleMessage));
+      await unverified.close();
     }
   });
 

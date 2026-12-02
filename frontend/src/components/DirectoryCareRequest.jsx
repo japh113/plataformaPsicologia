@@ -10,6 +10,7 @@ const resultLabels = {
   existing_invitation: 'Tienes una invitación de este profesional. Revísala en Mi atención.',
   existing_agreement: 'Ya tienes una vinculación con este profesional. Consulta tu ficha en Mi atención.',
 };
+const verificationAction = 'rounded font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700';
 
 export default function DirectoryCareRequest({profile}) {
   const [viewer, setViewer] = useState(() => getAuthToken() ? undefined : null);
@@ -21,6 +22,8 @@ export default function DirectoryCareRequest({profile}) {
   const pending = useRef(null);
   const operation = useRef(null);
   const textField = useRef(null);
+  const discardDialog = useRef(null);
+  const verifyButton = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -82,6 +85,7 @@ export default function DirectoryCareRequest({profile}) {
   if (viewer === undefined) return <p role="status" className="text-sm text-slate-700">Comprobando el acceso…</p>;
   if (viewer && viewer.role !== 'patient') return null;
   const directoryLink = '/?profesional=' + profile.publicId;
+  const verificationLink = directoryLink + '&atencion=cuenta';
   const direct = result?.id && careProcessId('#' + result.id) &&
     {existing_invitation:'invitacion', existing_agreement:'acuerdo'}[result.status];
   const careLink = direct ? '/?atencion=' + direct + '#' + result.id : '/?atencion=solicitudes';
@@ -103,12 +107,30 @@ export default function DirectoryCareRequest({profile}) {
         </div>
         {error && <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-950">
           <p role="alert">{error.message}</p>
-          {error.status === 403 && <a href={directoryLink + '&atencion=cuenta'} className="font-semibold underline">Ir a Mi cuenta y verificar mis datos</a>}
+          {error.status === 403 && (message.trim()
+            ? <button type="button" ref={verifyButton} className={verificationAction}
+              onClick={() => discardDialog.current.showModal()}>Ir a Mi cuenta y verificar mis datos</button>
+            : <a href={verificationLink} className={verificationAction}>Ir a Mi cuenta y verificar mis datos</a>)}
         </div>}
         <div className="flex flex-wrap gap-2">
           <button className={primary} disabled={busy || count > 300}>{busy ? 'Enviando…' : 'Enviar solicitud'}</button>
           <button className={secondary} type="button" disabled={busy} onClick={() => setExpanded(false)}>Volver</button>
         </div>
+        <dialog ref={discardDialog} aria-labelledby="verify-discard-title" aria-describedby="verify-discard-help"
+          className="w-[min(28rem,calc(100%-2rem))] rounded-2xl p-5 text-slate-950 shadow-xl backdrop:bg-slate-950/55 sm:p-6"
+          onClose={() => verifyButton.current?.focus()}>
+          <h3 id="verify-discard-title" className="text-lg font-bold">¿Ir a verificar tus datos?</h3>
+          <p id="verify-discard-help" className="mt-2 text-sm text-slate-700">
+            Si vas a Mi cuenta, se descartará el mensaje que escribiste. Puedes quedarte para conservarlo en este formulario.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" className={primary} autoFocus onClick={() => discardDialog.current.close()}>Seguir editando</button>
+            <a className={secondary} href={verificationLink} onClick={() => {
+              setMessage('');
+              operation.current = null;
+            }}>Continuar y descartar mensaje</a>
+          </div>
+        </dialog>
       </form> : <button className={primary} type="button" onClick={() => setExpanded(true)}>Solicitar atención</button>}
     </>}
   </section>;

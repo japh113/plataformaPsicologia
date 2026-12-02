@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {randomUUID} from 'node:crypto';
+import crypto, {randomUUID} from 'node:crypto';
+import {syncBuiltinESMExports} from 'node:module';
+import {performance} from 'node:perf_hooks';
 import {setTimeout as delay} from 'node:timers/promises';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -24,6 +26,52 @@ const exactAct = (item, op, options = operation()) => ({
   ...options, confirmed: true, expectedVersion: item.version,
   ...(['accept','confirm'].includes(op) && {conditionsVersion: item.conditionsVersion, conditionsHash: item.conditionsHash}),
 });
+
+// Intercept only the selected request's client. Every operation still executes
+// on PostgreSQL, including COMMIT and any deferred constraints.
+function instrumentRequest(t, actor, op, hooks) {
+  const query = pg.Client.prototype.query;
+  let connection;
+  const boundary = op === 'create' ? 'bilateral_request_context' : 'bilateral_request_command';
+  t.mock.method(pg.Client.prototype, 'query', function(sql, ...args) {
+    if (typeof sql === 'string' && sql.includes('SELECT public.' + boundary) &&
+        args[0]?.[0] === actor && args[0][3] === op) {
+      connection = this;
+      hooks.started?.(this.processID, args[0][2]);
+      return query.call(this, sql, ...args).then(async result => {
+        await hooks.projected?.(result.rows[0].data);
+        return result;
+      });
+    }
+    if (this === connection && sql === 'COMMIT') {
+      return (async () => {
+        await hooks.beforeCommit?.();
+        const result = await query.call(this, sql, ...args);
+        await hooks.afterCommit?.();
+        return result;
+      })();
+    }
+    return query.call(this, sql, ...args);
+  });
+}
+
+function trackDecryption(t, onDecrypt = () => {}) {
+  const decipher = crypto.createDecipheriv;
+  const instrumented = t.mock.method(crypto, 'createDecipheriv', (...args) => {
+    onDecrypt();
+    return decipher(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    instrumented.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return instrumented.mock;
+}
+
+const reached = (signal, response) => Promise.race([
+  signal.promise, response.then(() => assert.fail('The request completed before its expected barrier')),
+]);
 
 test('024 public requests through HTTP and restricted PostgreSQL capabilities', {
   skip: process.env.RUN_EPISODE_INTEGRATION !== 'true',
@@ -111,14 +159,25 @@ test('024 public requests through HTTP and restricted PostgreSQL capabilities', 
         conditionsHash: sha256(conditionsText(psy.fullName)), declarationVersion, declared: true, proposed: true,
       });
     }
-    async function waitForLock(queryName) {
+    async function waitForLock(queryName, blockerPid = null) {
       for (let attempt = 0; attempt < 80; attempt++) {
         const waiting = (await client.query(`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-         AND application_name='psicopanel-bilateral-isolated' AND wait_event_type='Lock' AND strpos(query,$1)>0`,[queryName])).rowCount;
+         AND application_name='psicopanel-bilateral-isolated' AND wait_event_type='Lock' AND strpos(query,$1)>0
+         AND ($2::integer IS NULL OR $2=ANY(pg_blocking_pids(pid)))`,[queryName, blockerPid])).rowCount;
         if (waiting) return;
         await delay(35);
       }
       assert.fail('Operation did not wait for the expected lock');
+    }
+    async function lockOrProjection(pid, blockerPid, projected = () => false) {
+      const deadline = performance.now() + 3000;
+      while (performance.now() < deadline) {
+        if (projected()) return 'projected';
+        const {rows: [row]} = await client.query('SELECT $2::integer=ANY(pg_blocking_pids($1)) AS blocked', [pid, blockerPid]);
+        if (row.blocked) return 'blocked';
+        await delay(10);
+      }
+      assert.fail('Expected a PostgreSQL blocking relationship or a projection');
     }
 
     await t.test('requires a registered verified adult and a published receiving professional', async () => {
@@ -345,6 +404,229 @@ test('024 public requests through HTTP and restricted PostgreSQL capabilities', 
       assert.deepEqual(await expect(200, pro, '/bilateral-invitations/linked-patients'), []);
       assert.equal((await expect(200, ana.id, '/bilateral-invitations/agreements'))[0].status, 'unlinked');
       assert.equal((await client.query("SELECT 1 FROM bilateral_events WHERE request_id=$1 AND action='unlinked'",[completed.id])).rowCount, 1);
+    });
+
+    const proof = await professional('Lectura', '913006');
+    const proofId = proof.actor.id;
+    const message = 'Mensaje ficticio de lectura protegida';
+    async function seedMessage(slug, order, target = proof) {
+      const patient = await caller(slug, order);
+      const created = await create(patient.id, target, {...operation(), message});
+      assert.equal(created.status, 201);
+      return {author: patient.id, id: created.data.id, version: 1};
+    }
+    const restrictions = (connection, state) => connection.query(
+      'UPDATE bilateral_restrictions SET state=$2 WHERE psychologist_id=$1', [proofId, state]);
+
+    async function assertReadFirst(t, item, transition) {
+      const beforeCommit = Promise.withResolvers(), allowCommit = Promise.withResolvers();
+      const committed = Promise.withResolvers(), allowResponse = Promise.withResolvers();
+      const events = [];
+      let readerPid, reading, change, writer;
+      trackDecryption(t, () => events.push('decrypted'));
+      instrumentRequest(t, proofId, 'list', {
+        started(pid) { readerPid = pid; },
+        async beforeCommit() { beforeCommit.resolve(); await allowCommit.promise; },
+        async afterCommit() { committed.resolve(); await allowResponse.promise; },
+      });
+      try {
+        reading = http(proofId, path);
+        await reached(beforeCommit, reading);
+        if (transition === 'cancel') {
+          change = decide(item.author, item, 'cancel');
+          await waitForLock('bilateral_request_context', readerPid);
+        } else {
+          writer = new pg.Client({...config, database: name});
+          await writer.connect();
+          change = restrictions(writer, 'disabled');
+          assert.equal(await lockOrProjection(writer.processID, readerPid), 'blocked');
+        }
+
+        // Force the competing change to commit before returning COMMIT to the HTTP
+        // service. The old implementation decrypts only after that release.
+        allowCommit.resolve();
+        await reached(committed, reading);
+        const changed = await change;
+        assert.equal(transition === 'cancel' ? changed.status : changed.rowCount, transition === 'cancel' ? 200 : 1);
+        events.push('revoked');
+        allowResponse.resolve();
+        const response = await reading;
+        assert.equal(response.status, 200);
+        const row = response.data.find(row => row.id === item.id);
+        assert.equal(row.message, message);
+        assert.equal(response.cache, 'no-store');
+        assert.doesNotMatch(JSON.stringify(row), /"envelope"|"messageAccreditedUntil"/);
+        assert.deepEqual(events, ['decrypted','revoked']);
+        assert.equal((await itemFor(proofId,item.id)).message, undefined);
+        assert.deepEqual(events, ['decrypted','revoked']);
+      } finally {
+        allowCommit.resolve();
+        allowResponse.resolve();
+        await Promise.allSettled([reading,change]);
+        if (writer) await writer.end();
+      }
+    }
+
+    await t.test('a read ahead of concurrent cancellation decrypts under the lock and later reads omit the message', async t => {
+      const item = await seedMessage('LecturaCancelar', 15);
+      await assertReadFirst(t, item, 'cancel');
+    });
+
+    await t.test('a read ahead of concurrent restriction revocation decrypts before that revocation can commit', async t => {
+      const item = await seedMessage('LecturaRevocar', 16);
+      try { await assertReadFirst(t, item, 'disable'); }
+      finally { await restrictions(client, 'enabled'); }
+    });
+
+    await t.test('a restriction that acquires the lock first allows no recipient decryption and preserves the suspended author view', async t => {
+      const item = await seedMessage('LecturaSuspendida', 17);
+      const started = Promise.withResolvers();
+      const writer = new pg.Client({...config, database: name});
+      await writer.connect();
+      let response;
+      let projectedEnvelope = false;
+      const decrypt = trackDecryption(t);
+      instrumentRequest(t, proofId, 'list', {
+        started: started.resolve,
+        projected(rows) { projectedEnvelope = rows.some(row => row.envelope); },
+      });
+      try {
+        await writer.query('BEGIN');
+        await restrictions(writer, 'suspended');
+        response = http(proofId, path);
+        const pid = await reached(started, response);
+        assert.equal(await lockOrProjection(pid,writer.processID), 'blocked');
+        await writer.query('COMMIT');
+        const denied = await response;
+        assert.equal(denied.status, 200);
+        assert.equal(denied.data.find(row => row.id === item.id).message, undefined);
+        assert.equal(projectedEnvelope, false);
+        assert.equal(decrypt.callCount(), 0);
+
+        const own = await itemFor(item.author,item.id);
+        assert.equal(own.message, message);
+        assert.equal(own.actionsAvailable, false);
+        assert.equal(decrypt.callCount(), 1);
+
+        await restrictions(writer, 'disabled');
+        const terminal = await itemFor(item.author,item.id);
+        assert.equal(terminal.status, 'invalidated');
+        assert.equal(terminal.message, undefined);
+        assert.equal(decrypt.callCount(), 1);
+      } finally {
+        await writer.end();
+        await Promise.allSettled([response]);
+        await restrictions(client, 'enabled');
+      }
+    });
+
+    async function ensureDeadline(t, stage) {
+      const fixtures = {projection: ['LecturaCaduca',18], commit: ['LecturaCommitCaduca',19], session: ['LecturaSesionCaduca',20]};
+      const item = await seedMessage(...fixtures[stage]);
+      // Keep the request cutoff inside the test JWT's lifetime so only the
+      // selected boundary is crossed. Move the application clock at that boundary.
+      const {rows:[row]} = await client.query(`WITH stamp AS (SELECT clock_timestamp()+interval '10 minutes' AS cutoff)
+        UPDATE bilateral_care_requests SET created_at=stamp.cutoff-interval '168 hours',professional_deadline=stamp.cutoff
+        FROM stamp WHERE id=$1 RETURNING stamp.cutoff`, [item.id]);
+      let simulatedNow, sessionExpiry;
+      const now = Date.now;
+      t.mock.method(Date, 'now', () => simulatedNow ?? now());
+      let decryptions = 0;
+      const cutoff = row.cutoff.getTime() + 1;
+      trackDecryption(t, () => { decryptions++; });
+      instrumentRequest(t, item.author, 'list', {
+        started(_pid, expires) { sessionExpiry = expires; },
+        projected(rows) {
+          assert.ok(rows.find(row => row.id === item.id).envelope);
+          if (stage === 'projection') simulatedNow = cutoff;
+        },
+        afterCommit() {
+          if (stage === 'commit') simulatedNow = cutoff;
+          if (stage === 'session') simulatedNow = sessionExpiry * 1000 + 1;
+        },
+      });
+      const response = await http(item.author, path);
+      simulatedNow = undefined;
+      assert.doesNotMatch(JSON.stringify(response), /Mensaje ficticio de lectura protegida|"envelope"|"messageAccreditedUntil"/);
+      if (stage === 'session') {
+        assert.equal(response.status, 401);
+        assert.equal(response.data, undefined);
+      } else {
+        assert.equal(response.status, 200);
+        assert.equal(response.data.find(row => row.id === item.id).message, undefined);
+      }
+      assert.equal(decryptions, stage === 'projection' ? 0 : 1);
+    }
+
+    await t.test('a message that expires before in-transaction decryption is never opened', async t => {
+      await ensureDeadline(t, 'projection');
+    });
+
+    await t.test('a message that expires during COMMIT is omitted from the response', async t => {
+      await ensureDeadline(t, 'commit');
+    });
+
+    await t.test('a session that expires during COMMIT returns 401 without protected data', async t => {
+      await ensureDeadline(t, 'session');
+    });
+
+    await t.test('a PostgreSQL COMMIT failure releases no plaintext from the authorized read', async t => {
+      const live = await seedMessage('LecturaRollback', 21);
+      const expiring = await seedMessage('LecturaRollbackCaduca', 22);
+      await client.query(`WITH stamp AS (SELECT clock_timestamp()-interval '1 minute' AS cutoff)
+        UPDATE bilateral_care_requests SET created_at=stamp.cutoff-interval '168 hours',professional_deadline=stamp.cutoff
+        FROM stamp WHERE id=$1`,[expiring.id]);
+      await client.query(`CREATE FUNCTION test_deny_read_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'isolated fixture read COMMIT failure'; END $$;
+        CREATE CONSTRAINT TRIGGER test_deny_read_commit AFTER UPDATE ON bilateral_care_requests
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.state='requested' AND NEW.state='expired')
+        EXECUTE FUNCTION test_deny_read_commit()`);
+      const decrypt = trackDecryption(t);
+      try {
+        const response = await http(live.author, path);
+        assert.equal(response.status, 503);
+        assert.equal(response.data, undefined);
+        assert.doesNotMatch(JSON.stringify(response), /Mensaje ficticio|envelope|fixture/);
+        assert.equal(decrypt.callCount(),1);
+        assert.equal((await client.query('SELECT state FROM bilateral_care_requests WHERE id=$1',[expiring.id])).rows[0].state,'requested');
+      } finally {
+        await client.query('DROP TRIGGER test_deny_read_commit ON bilateral_care_requests; DROP FUNCTION test_deny_read_commit()');
+      }
+    });
+
+    await t.test('creation waits for the owner before taking the bilateral lock during concurrent publication', async t => {
+      const target = await professional('PublicacionConcurrente','913007',{publishes:false});
+      const patient = await caller('CrearPublicacion',23);
+      const writer = new pg.Client({...config,database:name});
+      await writer.connect();
+      const started = Promise.withResolvers(), releaseProjection = Promise.withResolvers();
+      let projected = false, attempts = 0, creation;
+      instrumentRequest(t, patient.id, 'create', {
+        started(pid) { attempts++; started.resolve(pid); },
+        async projected() { projected = true; await releaseProjection.promise; },
+      });
+      try {
+        await writer.query('BEGIN');
+        await writer.query('SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',[target.actor.id]);
+        await writer.query(`UPDATE professional_publication_profiles SET is_public=true,row_version=row_version+1
+          WHERE owner_user_id=$1`,[target.actor.id]);
+        creation = create(patient.id,target);
+        const pid = await reached(started,creation);
+        const observed = await lockOrProjection(pid,writer.processID,() => projected);
+        const {rows:[lock]} = await client.query(`SELECT EXISTS (SELECT 1 FROM pg_locks
+          WHERE pid=$1 AND granted AND locktype='advisory' AND classid=73013 AND objid=1) AS held`,[pid]);
+        await writer.query('COMMIT');
+        releaseProjection.resolve();
+        const response = await creation;
+        assert.equal(response.status,201);
+        assert.equal(observed,'blocked');
+        assert.equal(lock.held,false);
+        assert.equal(attempts,1);
+      } finally {
+        releaseProjection.resolve();
+        await writer.end();
+        await Promise.allSettled([creation]);
+      }
     });
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));

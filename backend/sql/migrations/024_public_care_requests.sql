@@ -293,7 +293,9 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,publi
 DECLARE a record; snapshot_name text; psy text; pac text; person record; stamp timestamptz;
 BEGIN
   IF op='create' THEN
-    SELECT owner_user_id INTO psy FROM public.professional_publication_profiles WHERE public_id=target AND is_public;
+    -- This immutable association also resolves private profiles. The command
+    -- checks current publication and reception after taking the ordered locks.
+    SELECT owner_user_id INTO psy FROM public.professional_publication_profiles WHERE public_id=target;
     pac:=actor;
   ELSIF op NOT IN ('list','summary') THEN
     SELECT psychologist_id,account_id,professional_name INTO psy,pac,snapshot_name FROM public.bilateral_care_requests
@@ -349,6 +351,8 @@ BEGIN
     RETURN jsonb_build_object('count',existing_count);
   END IF;
   IF op='list' THEN
+    -- The context holds (73013,1) through COMMIT. Cancellation, cleanup and the
+    -- source revocators take that same transaction lock before committing.
     IF role_name='psychologist' THEN linked:=public.bilateral_linked_patients(actor,sv,expires); END IF;
     SELECT coalesce(jsonb_agg(to_jsonb(items) ORDER BY items."createdAt" DESC),'[]'::jsonb) INTO result
     FROM (
@@ -360,8 +364,8 @@ BEGIN
           WHEN role_name='psychologist' AND g.id IS NOT NULL THEN
             (SELECT l->>'displayName' FROM jsonb_array_elements(linked) l WHERE l->>'agreementId'=g.id::text)
           END AS "patientName",
-        CASE WHEN visibility.active OR visibility.owner_message THEN m.envelope END AS envelope,
-        CASE WHEN visibility.active OR visibility.owner_message THEN q.accredited_until END AS "messageAccreditedUntil",
+        CASE WHEN visibility.active OR (role_name='patient' AND permission.live) THEN m.envelope END AS envelope,
+        CASE WHEN visibility.active OR (role_name='patient' AND permission.live) THEN coverage.until_at END AS "messageAccreditedUntil",
         CASE WHEN q.state='awaiting_confirmation' AND visibility.active THEN q.conditions_version END AS "conditionsVersion",
         CASE WHEN q.state='awaiting_confirmation' AND visibility.active THEN q.conditions_hash END AS "conditionsHash",
         CASE WHEN q.state='awaiting_confirmation' AND visibility.active THEN q.conditions_text END AS "conditionsText"
@@ -370,16 +374,19 @@ BEGIN
       JOIN public.patients i ON i.id=q.patient_id
       LEFT JOIN public.bilateral_agreements g ON g.request_id=q.id AND g.state='completed'
       LEFT JOIN public.bilateral_request_messages m ON m.request_id=q.id
-      CROSS JOIN LATERAL (SELECT q.terminal_at IS NULL
-        AND least(q.accredited_until,coalesce(q.patient_deadline,q.professional_deadline))>clock_timestamp()
-        AND public.bilateral_accreditation_deadline(q.psychologist_id) IS NOT NULL
-        AND EXISTS (SELECT 1 FROM public.psychologist_profiles pp WHERE pp.user_id=q.psychologist_id AND pp.approval_status='active')
-        AND EXISTS (SELECT 1 FROM public.bilateral_restrictions b WHERE b.psychologist_id=q.psychologist_id AND b.state='enabled')
+      LEFT JOIN public.psychologist_profiles pp ON pp.user_id=q.psychologist_id
+      LEFT JOIN public.bilateral_restrictions b ON b.psychologist_id=q.psychologist_id
+      CROSS JOIN LATERAL (SELECT CASE WHEN q.terminal_at IS NULL THEN
+        public.bilateral_accreditation_deadline(q.psychologist_id) END AS until_at) current_accreditation
+      CROSS JOIN LATERAL (SELECT least(q.accredited_until,current_accreditation.until_at) AS until_at) coverage
+      CROSS JOIN LATERAL (SELECT coalesce(q.terminal_at IS NULL
+        AND current_accreditation.until_at IS NOT NULL
+        AND least(coverage.until_at,coalesce(q.patient_deadline,q.professional_deadline))>clock_timestamp()
+        AND pp.approval_status IN ('active','suspended') AND b.state IN ('enabled','suspended')
         AND NOT EXISTS (SELECT 1 FROM public.bilateral_blocks b WHERE b.account_id=q.account_id AND b.psychologist_id=q.psychologist_id)
         AND EXISTS (SELECT 1 FROM public.contact_verification_state s WHERE s.user_id=q.account_id AND s.channel='email')
-        AND EXISTS (SELECT 1 FROM public.contact_verification_state s WHERE s.user_id=q.account_id AND s.channel='sms') AS active,
-        role_name='patient' AND q.terminal_at IS NULL AND
-          least(q.accredited_until,coalesce(q.patient_deadline,q.professional_deadline))>clock_timestamp() AS owner_message) visibility
+        AND EXISTS (SELECT 1 FROM public.contact_verification_state s WHERE s.user_id=q.account_id AND s.channel='sms'),false) AS live) permission
+      CROSS JOIN LATERAL (SELECT permission.live AND pp.approval_status='active' AND b.state='enabled' AS active) visibility
       WHERE (role_name='patient' AND q.account_id=actor OR role_name='psychologist' AND q.psychologist_id=actor)
       ORDER BY (q.terminal_at IS NULL) DESC,q.created_at DESC LIMIT 100
     ) items;
