@@ -4,11 +4,11 @@ cd "$(dirname "$0")/.."
 mode="${1:-test}"
 if [[ "$mode" == cleanup && "$#" == 2 ]]; then
   export EPISODE_TEST_RUN_ID="$2"
-elif [[ ( "$mode" == test || "$mode" == demo || "$mode" == admission-demo || "$mode" == bilateral-demo || "$mode" == participants-demo || "$mode" == patient-follow-up-demo || "$mode" == patient-projection-demo || "$mode" == accreditation-demo || "$mode" == directory-demo || "$mode" == identity-demo || "$mode" == contact-demo || "$mode" == contact-review ) && "$#" -le 1 ]]; then
+elif [[ ( "$mode" == test || "$mode" == demo || "$mode" == admission-demo || "$mode" == bilateral-demo || "$mode" == participants-demo || "$mode" == patient-follow-up-demo || "$mode" == patient-projection-demo || "$mode" == accreditation-demo || "$mode" == directory-demo || "$mode" == requests-demo || "$mode" == identity-demo || "$mode" == contact-demo || "$mode" == contact-review ) && "$#" -le 1 ]]; then
   export EPISODE_TEST_RUN_ID
   EPISODE_TEST_RUN_ID="$(cat /proc/sys/kernel/random/uuid)"
 else
-  echo "Usage: bash scripts/clinical-episodes.sh [test|demo|admission-demo|bilateral-demo|participants-demo|patient-follow-up-demo|patient-projection-demo|accreditation-demo|directory-demo|identity-demo|contact-demo|contact-review|cleanup RUN_UUID]" >&2
+  echo "Usage: bash scripts/clinical-episodes.sh [test|demo|admission-demo|bilateral-demo|participants-demo|patient-follow-up-demo|patient-projection-demo|accreditation-demo|directory-demo|requests-demo|identity-demo|contact-demo|contact-review|cleanup RUN_UUID]" >&2
   exit 1
 fi
 [[ "$EPISODE_TEST_RUN_ID" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
@@ -62,12 +62,20 @@ elif [[ "$mode" == participants-demo ]]; then
 else
   if [[ "$mode" == identity-demo || "$mode" == contact-demo || "$mode" == contact-review ]]; then
     "${compose[@]}" run --rm -e NODE_ENV=development backend node scripts/create-identity-demo.js
-  elif [[ "$mode" == accreditation-demo || "$mode" == directory-demo ]]; then
+  elif [[ "$mode" == accreditation-demo || "$mode" == directory-demo || "$mode" == requests-demo ]]; then
     export D2_ENABLED=true MANUAL_ACCREDITATION_ENABLED=true D3_ENABLED=false
     export RESTRICTED_JWT_SECRET=accreditation-disposable-restricted-key-284391
     export EPISODE_DEMO_PGUSER=consultation_legacy_demo EPISODE_DEMO_PGPASSWORD=disposable_consultation_legacy
-    if [[ "$mode" == directory-demo ]]; then export D3_ENABLED=true; fi
-    "${compose[@]}" run --rm -e NODE_ENV=development -e D2_ENABLED -e MANUAL_ACCREDITATION_ENABLED -e D3_ENABLED -e RESTRICTED_JWT_SECRET backend node scripts/create-accreditation-demo.js
+    if [[ "$mode" == directory-demo || "$mode" == requests-demo ]]; then export D3_ENABLED=true; fi
+    request_flags=()
+    if [[ "$mode" == requests-demo ]]; then
+      export PUBLIC_CARE_REQUESTS_ENABLED=true FIRST_CONSULTATION_ENABLED=true UNIFIED_CARE_ENABLED=true
+      export BILATERAL_ENABLED=true BILATERAL_SECRET=fictitious-bilateral-independent-demo-key-32bytes
+      export ADMISSION_ENABLED=true ADMISSION_SECRET=fictitious-admission-independent-demo-key-32bytes
+      export BILATERAL_DATABASE_URL=postgres://bilateral_runtime_demo:disposable_bilateral_roles@db:5432/psicopanel_episode_demo
+      request_flags=(-e UNIFIED_CARE_ENABLED -e ADMISSION_ENABLED -e PUBLIC_CARE_REQUESTS_ENABLED -e BILATERAL_ENABLED -e BILATERAL_SECRET -e BILATERAL_DATABASE_URL)
+    fi
+    "${compose[@]}" run --rm -e NODE_ENV=development -e D2_ENABLED -e MANUAL_ACCREDITATION_ENABLED -e D3_ENABLED -e RESTRICTED_JWT_SECRET "${request_flags[@]}" backend node scripts/create-accreditation-demo.js
   elif [[ "$mode" == admission-demo ]]; then
     export BILATERAL_ENABLED=true BILATERAL_SECRET=fictitious-bilateral-independent-demo-key-32bytes
     export UNIFIED_CARE_ENABLED=true
@@ -99,9 +107,13 @@ else
     echo "Demo UI: http://$("${compose[@]}" port frontend 5173)"
   fi
   echo "API: $EPISODE_DEMO_API_URL"
-  if [[ "$mode" == directory-demo ]]; then
+  if [[ "$mode" == directory-demo || "$mode" == requests-demo ]]; then
     echo "Directory: http://$("${compose[@]}" port frontend 5173)/directorio"
-    echo "Professional: clara@directory.invalid. Reviewer: reviewer@accreditation.invalid."
+    if [[ "$mode" == requests-demo ]]; then
+      echo "Professional: elena@directory.invalid. Patient: verificada@requests.invalid."
+    else
+      echo "Professional: clara@directory.invalid. Reviewer: reviewer@accreditation.invalid."
+    fi
   elif [[ "$mode" == accreditation-demo ]]; then
     echo "Reviewer: reviewer@accreditation.invalid. Register a new fictional professional."
   else

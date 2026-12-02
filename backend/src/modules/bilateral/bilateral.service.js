@@ -72,7 +72,7 @@ export async function transaction(operation) {
 function authenticateReference(c,key) {
   return !!c.referenceDigest && c.referenceBindingDigest===referenceBindingDigest(c.referenceDigest,c.referenceKind,c.psychologist,c.referenceKind==='recipient'?c.account:null,c.referenceKind==='recipient'?c.patient:null,key);
 }
-function binding(c,email) {
+export function binding(c,email) {
   const phone=normalizePhone(c.phone);
   return {email:normalizeEmail(email??c.email),phone,adult:!!c.birthDate&&!adultBirthDateError(c.birthDate),
     emailDigest:contactDigest('email',normalizeEmail(c.email)),phoneDigest:phone?contactDigest('sms',phone):null};
@@ -147,7 +147,12 @@ export async function processQueue() {
     if(job.contact_envelope)Object.assign(p,binding(c,openEmail(job.contact_envelope,job.receipt_id,encryptionKey)));
     await execute(client,null,job.kind,p);
   });}catch{deferred++;}
-  await transaction(client=>client.query('SELECT public.bilateral_cleanup()'));
+  await transaction(async client=>{
+    await client.query('SELECT public.bilateral_cleanup()');
+    if(env.directoryEnabled && process.env.PUBLIC_CARE_REQUESTS_ENABLED==='true') {
+      await client.query('SELECT public.bilateral_request_cleanup()');
+    }
+  });
   return {deferred};
 }
 export function startBilateralProcessor() {

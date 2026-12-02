@@ -7,6 +7,8 @@ import {submitManualAccreditation} from '../src/modules/professional/manual-accr
 import {changeFixtureAccount, directoryCredentials, fixtureAccreditationExpiry, seedDirectoryProfessional} from './directory-fixtures.js';
 import {sandboxControl, createSandboxDatabase, installBaseline} from './episode-sandbox.js';
 import {installConsultationSandbox} from './admission-directed-sandbox.js';
+import {seedRequestStates} from './public-request-fixtures.js';
+import {closeBilateral} from '../src/modules/bilateral/bilateral.service.js';
 import {migrate} from './episode-migration.js';
 
 let control, client, pool;
@@ -19,7 +21,8 @@ try {
     runtimeRole:'bilateral_runtime_demo',admissionRole:'admission_runtime_demo',
     legacyRole:'consultation_legacy_demo',unifiedCare:true,
   });
-  await migrate(client,{...options,target:'023'});
+  const requests = process.env.PUBLIC_CARE_REQUESTS_ENABLED === 'true';
+  await migrate(client,{...options,target:requests ? '024' : '023'});
   const password = await bcrypt.hash('Episode-Demo-Only-284!',4);
   await client.query(`
     INSERT INTO users (id,first_name,last_name,email,password_hash,role)
@@ -34,7 +37,7 @@ try {
     db.query=(...args)=>pool.query(...args);
     db.getClient=()=>pool.connect();
     const seed=options=>seedDirectoryProfessional(client,{...options,passwordHash:password});
-    await seed({slug:'elena',name:'Elena Robles',license:'910001',publishes:true,accepts:true,approaches:['candidate_cbt']});
+    const receiving=await seed({slug:'elena',name:'Elena Robles',license:'910001',publishes:true,accepts:true,approaches:['candidate_cbt']});
     await seed({slug:'bruno',name:'Bruno Salgado',license:'910002',publishes:true,modality:'online',city:'Guadalajara',state:'Jalisco'});
     await seed({slug:'clara',name:'Clara Montes',license:'910003',approaches:['candidate_humanist']});
     const suspended=await seed({slug:'diana',name:'Diana Álamo',license:'910004',publishes:true,accepts:true});
@@ -46,6 +49,7 @@ try {
     await submitManualAccreditation(pending.actor,{rowVersion:(await getProfile(pending.actor)).profile.rowVersion,
       ...directoryCredentials('Nadia Propuesta',pending.credentials.licenseNumber),
       educationalInstitution:'Institución candidata reservada'});
+    if (requests) await seedRequestStates(client, receiving, password);
     console.log('Fresh fictional directory demo with six professional profiles.');
   } else {
     console.log('Fresh fictional accreditation demo. Register a new professional to begin.');
@@ -54,6 +58,7 @@ try {
   console.error('Fictional accreditation fixture failed:', error.code ?? error.message);
   process.exitCode = 1;
 } finally {
+  await closeBilateral();
   if (pool) await pool.end();
   if (client) await client.end();
   if (control) await control.end();

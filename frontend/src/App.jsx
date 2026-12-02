@@ -1,3 +1,6 @@
+import {publicCareRequestsEnabled, selectedProfessional} from './api/careRequests';
+import {usePublicCareRequests} from './utils/usePublicCareRequests';
+import PublicCareRequestNotice from './components/PublicCareRequestNotice';
 import { firstConsultationEnabled, unifiedCareEnabled } from './components/individualCareState';
 import AdmissionsScreen from './screens/AdmissionsScreen';
 import BilateralInvitationsScreen from './screens/BilateralInvitationsScreen';
@@ -194,7 +197,9 @@ export default function App({onRestrictedSession}) {
     && (isPsychologist || patientCare) && !authLoading && getAuthToken()
     ? JSON.stringify([currentUser.id, currentUser.role, invitationSession]) : null;
   const careOverview = useCareOverview(unifiedScope, isPsychologist);
-  const actionCount = pendingCount + careOverview.count;
+  const requestNavigation = usePublicCareRequests(unifiedScope, currentUser?.id, currentUser?.role, setVistaActiva);
+  const {requestEntry, returnProfessional, careProcess} = requestNavigation;
+  const actionCount = pendingCount + careOverview.count + requestNavigation.count;
   const todayDate = getTodayDateString();
   const todayAppointments = useMemo(() => filterAppointmentsByDate(appointments, todayDate), [appointments, todayDate]);
 
@@ -234,6 +239,7 @@ export default function App({onRestrictedSession}) {
     setClinicalRecordSync({});
     followUpRequests.current.clear();
     setVistaActiva('dashboard');
+    requestNavigation.clearDestination();
     setPacienteSeleccionado(null);
     setSessionDraftAppointmentId(null);
     setAppointmentsViewContext({ date: '', nonce: 0 });
@@ -558,6 +564,11 @@ export default function App({onRestrictedSession}) {
         setCurrentUser(null);resetSessionState();onRestrictedSession(session.restrictedToken);return;
       }
       if (getAuthToken() !== session.token) return;
+      const professional = publicCareRequestsEnabled && selectedProfessional();
+      if (professional && session.user.role === 'patient' && !new URLSearchParams(window.location.search).has('atencion')) {
+        window.location.assign('/directorio/' + professional);
+        return;
+      }
       setCurrentUser(session.user);
       resetSessionState();
     } catch (error) {
@@ -1768,6 +1779,7 @@ export default function App({onRestrictedSession}) {
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
   const navigateFromMenu = view => {
+    requestNavigation.clearDestination();
     setCalendarCare(null);
     if (view === 'appointments' && firstAppointments !== null) void careOverview.refreshAppointments();
     setVistaActiva(view);
@@ -1825,16 +1837,22 @@ export default function App({onRestrictedSession}) {
         </p>)}
         {!firstAppointmentsUnknown && !clinicalUnknown && !future.length && <p className="text-sm text-slate-600">No tienes citas próximas.</p>}
       </section>;
-      return <BilateralInvitationsScreen key={JSON.stringify([currentUser.id, invitationSession, calendarSelection?.agreementId, calendarSelection?.episodeId])} currentUser={currentUser}
+      return <BilateralInvitationsScreen key={JSON.stringify([currentUser.id, invitationSession, calendarSelection?.agreementId, calendarSelection?.episodeId, requestEntry, careProcess?.id])} currentUser={currentUser}
         receivedInvitations={patientCare ? receivedInvitations : null}
+        directoryEnabled={directoryEnabled}
         navigate={navigateFromMenu} careOverview={careOverview} showAdmission={import.meta.env?.VITE_ADMISSION_ENABLED === 'true'}
-        initialAgreement={calendarSelection?.agreementId} initialEpisode={calendarSelection?.episodeId}
+        initialRequests={requestEntry > 0}
+        initialInvitation={careProcess?.mode === 'invitacion' ? careProcess.id : undefined}
+        initialAgreement={calendarSelection?.agreementId ?? (careProcess?.mode === 'acuerdo' ? careProcess.id : undefined)}
+        initialEpisode={calendarSelection?.episodeId}
         onReturnCalendar={calendarSelection ? backToCalendar : undefined} followUp={followUp} upcoming={upcoming}
         clinical={{ patients: authorizedPatients, onOpenPatient: openFromDirectory,
           clinicalUnknown, clinicalError: errorCarga || (clinicalAccess.current.denied ? 'No pudimos confirmar el acceso a los expedientes.' : ''),
           onRefreshClinical: () => cargarDatos({ recheckAccess: true }) }} />;
     }
     if (patientCare && vistaActiva === 'account') return <>
+      {returnProfessional && <a className="mb-4 inline-flex rounded-lg border border-indigo-200 bg-white px-4 py-2.5 font-semibold text-indigo-800"
+        href={'/directorio/' + returnProfessional}>Volver al perfil profesional</a>}
       <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />
       <button type="button" onClick={handleLogout} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700 md:hidden">
         Cerrar sesión
@@ -1892,6 +1910,7 @@ export default function App({onRestrictedSession}) {
         <DashboardScreen
           currentUser={currentUser}
           bilateralInvitationsEnabled={patientCare}
+          directoryEnabled={directoryEnabled}
           patients={pacientes}
           appointments={isPsychologist ? todayAppointments : appointments}
           reminders={reminders}
@@ -2132,6 +2151,8 @@ export default function App({onRestrictedSession}) {
         </header>
         <div className="p-4 pb-24 md:p-8">
           {currentUser?.role === 'patient' && !patientCare && <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />}
+          {vistaActiva === 'dashboard' && <PublicCareRequestNotice professional={isPsychologist}
+            count={requestNavigation.count} onOpen={requestNavigation.openRequests}/>}
           {unifiedScope && vistaActiva === 'dashboard' && careOverview.count > 0 && (
             <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
               <h2 className="font-semibold text-slate-900">{careOverview.count} {careOverview.count === 1 ? 'tarea de atención pendiente' : 'tareas de atención pendientes'}</h2>

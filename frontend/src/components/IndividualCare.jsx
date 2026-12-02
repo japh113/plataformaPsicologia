@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
 import { ClipboardList, FileCheck2, Settings2, UsersRound } from 'lucide-react';
 import { CareDisclosure } from './CareDisclosure';
@@ -10,6 +10,7 @@ import { careActionLabel, careChecklist, careProgress, episodeTitle, firstConsul
 
 const section = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5';
 const defaultTemplate = 'fictional-initial-interview-v1';
+const contextRefreshGapMs = 4000;
 
 function ReadMessage({ read, loadingText }) {
   if (read.error) return <p role="alert">{read.error}</p>;
@@ -103,7 +104,7 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function Episode({ item, professional, onChange, manageAgreement, agreementTerms }) {
+function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel }) {
   const [admissionRevision, setAdmissionRevision] = useState(0);
   const [consultationState, setConsultationState] = useState(null);
   const [consultationFailed, setConsultationFailed] = useState(false);
@@ -147,7 +148,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
           {professional && active ? <ActiveDocument id={item.id} /> : <CareInterview item={item}
             professional={professional} completed={completed} consultation={status} onChange={restoreState} panel="documents" />}
         </CareDisclosure>}
-        <CareDisclosure label="Invitación y vinculación" icon={UsersRound}>{agreementTerms}</CareDisclosure>
+        <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
         <CareDisclosure label="Consultar consentimientos" icon={FileCheck2}>
           {(!professional || !completed) && <CareInterview item={item} professional={professional} completed={completed}
             consultation={status} onChange={restoreState} panel="terms" />}
@@ -173,11 +174,18 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const [selection, setSelection] = useState(initialEpisode ?? '');
   const episodeLabel = useId();
   const reload = admissions.reload;
+  const lastRefresh = useRef(0);
+  const refreshContext = useCallback(() => {
+    lastRefresh.current = Date.now();
+    return reload(true);
+  }, [reload]);
   const onChange = useCallback(async () => {
-    await reload(true);
+    await refreshContext();
     void onOverviewChange?.();
-  }, [reload, onOverviewChange]);
-  useVisibleCareRefresh(() => { if (!admissions.loading) return reload(true); });
+  }, [refreshContext, onOverviewChange]);
+  useVisibleCareRefresh(() => {
+    if (!admissions.loading && Date.now() - lastRefresh.current >= contextRefreshGapMs) return refreshContext();
+  });
   const assigned = admissions.data?.assignments;
   const assignedIds = new Set(assigned?.map(item => item.episodeId));
   const unassigned = admissions.data?.preparations?.filter(item => !assignedIds.has(item.episodeId)) ?? [];
@@ -199,6 +207,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
 
   const readyToStart = !invalid && agreement.status === 'completed' && (!episodes.length || selected && !selected.id);
   const unassignedProgress = readyToStart && careChecklist({}, null, professional, 'disabled');
+  const agreementLabel = agreement.origin === 'public_request' ? 'Solicitud y vinculación' : 'Invitación y vinculación';
 
   return <section aria-label="Atención individual" className="space-y-4">
     <ReadMessage read={admissions} loadingText="Consultando la atención…" />
@@ -222,8 +231,8 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
       <JourneyProgress progress={unassignedProgress} />
     </div>}
     {selected?.id ? <Episode key={selected.episodeId} item={selected} professional={professional} onChange={onChange}
-      manageAgreement={manageAgreement} agreementTerms={agreementTerms} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
-      <CareDisclosure label="Invitación y vinculación" icon={UsersRound}>{agreementTerms}</CareDisclosure>
+      manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
+      <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
       {manageAgreement && <CareDisclosure label="Gestionar atención" caption="Terminar la vinculación" icon={Settings2}>{manageAgreement}</CareDisclosure>}
     </div>}
     {!invalid && selected?.id && canStart && !unassigned.length && <details className={section}>

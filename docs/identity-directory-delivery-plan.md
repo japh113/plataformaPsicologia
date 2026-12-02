@@ -77,7 +77,7 @@ Las futuras entregas se proponen mediante PR hacia `main`, sin merge ni auto-mer
 
 ## Implementación D3 y demo del directorio
 
-[#29](https://github.com/japh113/plataformaPsicologia/issues/29) implementa en rama la [publicación optativa aprobada](product/decisions.md#directorio-optativo-y-perfil-profesional). Reutiliza los IDs UUID v4 de D1, la gestión y medios privados de D2 y la acreditación exacta de SQL 023 integrada en [#87](https://github.com/japh113/plataformaPsicologia/pull/87). Conserva SQL 001–023, manifiesto y hashes. La API exige desarrollo local explícito, `D2_ENABLED=true`, `MANUAL_ACCREDITATION_ENABLED=true` y `D3_ENABLED=true`. La interfaz exige Vite en desarrollo con `VITE_D3_ENABLED=true`.
+[#29](https://github.com/japh113/plataformaPsicologia/issues/29) integró en #89 la [publicación optativa aprobada](product/decisions.md#directorio-optativo-y-perfil-profesional). Reutiliza los IDs UUID v4 de D1, la gestión y medios privados de D2 y la acreditación exacta de SQL 023 integrada en [#87](https://github.com/japh113/plataformaPsicologia/pull/87). Conserva SQL 001–023, manifiesto y hashes. La API exige desarrollo local explícito, `D2_ENABLED=true`, `MANUAL_ACCREDITATION_ENABLED=true` y `D3_ENABLED=true`. La interfaz exige Vite en desarrollo con `VITE_D3_ENABLED=true`.
 
 | Operación | Contrato |
 | --- | --- |
@@ -100,6 +100,8 @@ Las rutas públicas limitan peticiones por par de red (120/minuto) y por proceso
 Antes de producción queda pendiente verificar la integridad del contenido fotográfico almacenado. El lector comprueba que el archivo sea regular y valida el titular, el estado y el tamaño esperado. Una alteración posterior al procesamiento que conserve el tamaño podría superar esa última comprobación.
 
 Al guardar o retirar una fotografía se conserva el borrador de presentación. El formulario avanza únicamente a la versión devuelta por la operación fotográfica si esta partió de la versión del borrador. Cuando aparece una versión posterior, el titular puede comparar la información guardada antes de usar esa versión para su borrador.
+
+Con SQL 024 y la vía pública habilitada, el indicador y el filtro de recepción combinan la preferencia del titular con la autorización bilateral efectiva. El perfil añade `requestsAvailable` para habilitar la entrada a **Solicitar atención**. Una restricción bilateral puede detener la recepción aunque el perfil continúe publicado. La acción usa el UUID público y retoma el mismo perfil tras autenticar al paciente. [Contrato de solicitudes y demo](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo)
 
 ### Reproducción del ensayo D3
 

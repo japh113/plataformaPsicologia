@@ -1,3 +1,4 @@
+import {observePublicRequestAccreditation, publicRequestsEnabled} from '../bilateral/public-requests.service.js';
 import env from '../../config/env.js';
 import {fail, lockProfessionalContext, transaction} from './professional.core.js';
 import {decimal, exact, text} from './professional.validators.js';
@@ -191,7 +192,7 @@ export const decideManualAccreditation = async (actor, owner, version, body, mod
   decimal(version);
   const review = validateReview(body, mode);
   const impact = validatePriorImpact(body.priorImpact, review, mode);
-  const {decision, carry} = await transaction(async client => {
+  const {decision, carry, observeRenewal} = await transaction(async client => {
     const {profile, legacy, ownerSessionVersion} = await lock(client, actor, owner, {review: true});
     const storedVersion = mode === 'revalidation' ? profile?.approved_credential_version : profile?.pending_credential_version;
     if (storedVersion !== version || String(profile.row_version) !== review.rowVersion) {
@@ -249,10 +250,16 @@ export const decideManualAccreditation = async (actor, owner, version, body, mod
     await audit(client, actor, owner, version, 'professional_credential_decided', {outcome: review.outcome});
     return {
       decision:{outcome:review.outcome,accountApprovalNeeded:review.grantsValidity && legacy.approval_status === 'pending_review'},
+      observeRenewal:review.grantsValidity && legacy.approval_status === 'active',
       carry:priorValidUntil ? {priorValidUntil,ownerSessionVersion,rowVersion,reviewId:id,
         isPublic:profile.is_public,acceptsNewPatients:profile.accepts_new_patients} : null,
     };
   });
+  if (observeRenewal && publicRequestsEnabled()) {
+    try { await observePublicRequestAccreditation(owner); } catch {
+      // A participant can still observe the committed renewal before the old deadline.
+    }
+  }
   if(carry){
     try {
       await restoreContinuousPreferences(actor,owner,version,carry);
