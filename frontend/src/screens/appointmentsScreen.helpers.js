@@ -265,6 +265,10 @@ const includesAny = (message, fragments) => fragments.some((fragment) => message
 export const getAppointmentErrorMeta = (rawMessage = '') => {
   const message = String(rawMessage || '').toLowerCase();
 
+  if (message.includes('resultado está por confirmar')) {
+    return { title: 'Resultado por confirmar', hint: 'Consulta la agenda antes de enviar una operación nueva.' };
+  }
+
   if (message === 'el turno solicitado no está disponible.') {
     return {
       title: 'El turno solicitado no está disponible',

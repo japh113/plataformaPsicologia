@@ -2,11 +2,11 @@
 
 ## Estado y uso
 
-Corte del **2 de diciembre de 2026**. `origin/main` verificado en [`b987e345a875bfd37ee309fed7d03c8fab2524bf`](https://github.com/japh113/plataformaPsicologia/commit/b987e345a875bfd37ee309fed7d03c8fab2524bf), árbol `e3c00a0c1d395bc421042e27c0c0af8c3a2731b5`, merge de [#90](https://github.com/japh113/plataformaPsicologia/pull/90). SQL **001–024** integrado, con [manifiesto y hashes](../backend/sql/migrations/manifest.json).
+Corte del **3 de diciembre de 2026**. `origin/main` verificado en [`603aadf76c6f956d881b58946b7eaf734204fb7d`](https://github.com/japh113/plataformaPsicologia/commit/603aadf76c6f956d881b58946b7eaf734204fb7d), árbol `d7a37d0a575c02e175239a647204e23e6dc22da0`. SQL **001–024** integrado, con [manifiesto y hashes](../backend/sql/migrations/manifest.json).
 
 **Hitos 1–3 implementados y verificados para ensayos ficticios aislados.** El hito 1 incorporó admisión individual en dos modalidades (#79). El hito 2 incorporó primera consulta y unificó el recorrido (#82/#84/#86). El hito 3 incorporó acreditación manual (#87), directorio optativo y el correctivo de sesión restringida (#89), y solicitud pública individual con entrada al acuerdo y a la admisión existente (#90). [Contrato de atención individual](stage2a-identity-directory-intake.md#diseño-propuesto-del-recorrido-unificado-de-atención)
 
-**#90 verificado en main.** La entrega y sus correctivos de límites, borrador, mensajes, enfoque y refresco quedaron integrados. GitHub confirma [CI 7/7](https://github.com/japh113/plataformaPsicologia/actions/runs/46985965886) y [CodeQL 3/3](https://github.com/japh113/plataformaPsicologia/actions/runs/46985964325) para ese SHA. Los antecedentes de CARE04 y la medición pendiente se conservan en [arquitectura](architecture.md#evolución-incremental-y-medición). [Contrato y demo de solicitudes](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo)
+**#91 integrado y #92 verificado en main.** [#91](https://github.com/japh113/plataformaPsicologia/pull/91) consolidó el cierre del hito 3 y el diagnóstico CI. [#92](https://github.com/japh113/plataformaPsicologia/pull/92) coordinó lecturas de CARE y conservó la confirmación ADM19 para la referencia exacta. El merge tiene [CI 7/7](https://github.com/japh113/plataformaPsicologia/actions/runs/47208437176), [CodeQL 3/3](https://github.com/japh113/plataformaPsicologia/actions/runs/47208435620) y cero alertas abiertas de Dependabot en la consulta de este corte. El resultado de los análisis se distingue del check independiente y de las alertas abiertas de CodeQL.
 
 **2A parcial.** #29 y #88 están cerrados como completados. #31 sigue abierto y parcialmente satisfecho. [#80](https://github.com/japh113/plataformaPsicologia/issues/80) conserva riesgo de disponibilidad aceptado temporalmente en desarrollo. La declaración del propietario y RN-28/ADR-018 sustentan el carácter ficticio y desechable de los datos de ensayo.
 
@@ -64,7 +64,7 @@ Checks: `ci/docs`, `ci/backend-unit`, `ci/frontend`, `ci/postgres`, `ci/browser`
 
 ## Pendientes por hito
 
-La consolidación posterior al hito 3 abarca documentación, conciliación del backlog, dependencias y diagnóstico de CI. El **hito 4 está pendiente de autorización de implementación** y la **operación clínica real todavía no está autorizada**. La [planificación vigente](product/roadmap.md#planificación-vigente-por-hitos-funcionales) y la [matriz de Issues](product/roadmap.md#matriz-de-issues-abiertos) conservan la prioridad, las dependencias y el alcance por Issue.
+La consolidación posterior al hito 3 abarca documentación, conciliación del backlog, dependencias y diagnóstico de CI. El propietario aprobó el corte inicial del **hito 4.1** y la secuencia del MVP. La rama del hito entrega la migración candidata 025 y el [contrato de agenda individual](stage2a-identity-directory-intake.md#agenda-individual-por-episodio), sujetos a validación del HEAD, auditoría e integración. La **operación clínica real todavía no está autorizada**. La [planificación vigente](product/roadmap.md#planificación-vigente-por-hitos-funcionales) y la [matriz de Issues](product/roadmap.md#matriz-de-issues-abiertos) conservan la prioridad, las dependencias y el alcance por Issue.
 
 ## Restricciones críticas
 

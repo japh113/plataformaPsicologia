@@ -13,7 +13,7 @@ const clinicClock = new Intl.DateTimeFormat('sv-SE', {
 const professional = { role: 'psychologist' };
 const empty = [];
 
-function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook, error, overview }) {
+function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook, error, overview, followUp }) {
   const today = clinicClock.format(new Date());
   const weekly = useCareRead('/availability/me');
   const exceptions = useCareRead('/availability/me/exceptions');
@@ -91,18 +91,19 @@ function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook
       <p role="alert" className="text-sm font-medium text-rose-800">{error}</p>
       {!readError && <button type="button" className={secondaryButton} onClick={() => void refresh(false)}>Actualizar horarios</button>}
     </div>}
-    <button className={primaryButton} disabled={!selected || busy}>{busy ? 'Verificando…' : 'Reservar primera cita'}</button>
+    <button className={primaryButton} disabled={!selected || busy}>{busy ? 'Verificando…' : followUp ? 'Reservar cita de seguimiento' : 'Reservar primera cita'}</button>
   </form>;
 
   return <AppointmentsScreen currentUser={professional} todayDate={today} viewContext={{ date: initialDate }}
     appointments={appointments} availability={weekly.data ?? empty} availabilityExceptions={exceptions.data ?? empty} waitlistEntries={entries}
-    booking={{ slotPicker, onDateChange: next => { if (next !== date) { setDate(next); setTime(''); } } }} />;
+    booking={{ slotPicker, dateLabel: followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita', onDateChange: next => { if (next !== date) { setDate(next); setTime(''); } } }} />;
 }
 
-export default function FirstBooking({ date, setDate, busy, error, autoOpen, onAutoOpened, ...booking }) {
+export default function FirstBooking({ date, setDate, busy, error, autoOpen, onAutoOpened, followUp = false, ...booking }) {
   const dialog = useRef(null);
   const trigger = useRef(null);
   const title = useId();
+  const heading = followUp ? 'Agendar cita de seguimiento' : 'Agendar primera cita';
   const [initialDate, setInitialDate] = useState(null);
 
   function open() {
@@ -122,19 +123,20 @@ export default function FirstBooking({ date, setDate, busy, error, autoOpen, onA
 
   return <>
     <button ref={trigger} type="button" className={primaryButton + ' inline-flex items-center gap-2'} disabled={busy} onClick={open}>
-      <CalendarDays size={18} aria-hidden="true" /> Agendar primera cita
+      <CalendarDays size={18} aria-hidden="true" /> {heading}
     </button>
     <dialog ref={dialog} aria-labelledby={title}
       className="max-h-[94dvh] w-[min(65rem,calc(100%-1rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 text-slate-900 shadow-xl backdrop:bg-slate-950/55"
       onClose={() => { setInitialDate(null); trigger.current?.focus(); }}>
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white p-4 sm:px-6">
-        <h3 id={title} className="text-lg font-bold">Agendar primera cita</h3>
+        <h3 id={title} className="text-lg font-bold">{heading}</h3>
         <button type="button" autoFocus className={secondaryButton + ' inline-flex items-center gap-2'} onClick={() => dialog.current.close()}>
           <ArrowLeft size={18} aria-hidden="true" /> Volver a la ficha
         </button>
       </header>
       <div className="p-3 sm:p-5">
-        {initialDate !== null && <BookingAgenda {...booking} initialDate={initialDate} date={date} setDate={setDate} busy={busy} error={error} />}
+        {initialDate !== null && <BookingAgenda {...booking} initialDate={initialDate} date={date} setDate={setDate} busy={busy} error={error} followUp={followUp}
+        onBook={async payload => { if (await booking.onBook(payload)) dialog.current?.close(); }} />}
       </div>
     </dialog>
   </>;

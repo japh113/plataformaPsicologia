@@ -74,7 +74,9 @@ export function validate(op,p) {
 const canonical=value=>value&&typeof value==='object'?Array.isArray(value)?value.map(canonical):Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 export const fingerprint=(value,key)=>createHmac('sha256',key).update(JSON.stringify(canonical(value))).digest('hex');
 export function errorFor(error) {
+  if (error.outcomeUncertain) return Object.assign(fail('El resultado está por confirmar. Reintenta la misma operación.',503), { code:'AGENDA_RESULT_UNKNOWN' });
   const codes={consultation_slot_unavailable:[409,'El turno solicitado no está disponible.'],
+    consultation_invalid_time:[400,'La hora no existe o se repite en la zona de la agenda. Selecciona otra.'],
     consultation_future:[409,'La cita aún no se puede completar.'],admission_missing:[404,'Recurso no disponible.'],admission_session:[401,'Sesión no válida. Inicia sesión nuevamente.'],
     admission_preparation_choice:[409,'Elige cuál de las atenciones pendientes quieres continuar.'],
     admission_context_limit:[409,'Hay demasiadas entrevistas para mostrar esta atención completa.'],

@@ -297,20 +297,6 @@ export const getPatientById = async (id, actor) => {
   return mapPatientResult(result, actor);
 };
 
-const markAppointmentAsCompleted = async (appointmentId) => {
-  await db.query(
-    `
-      UPDATE appointments
-      SET
-        status = 'completed',
-        updated_at = NOW()
-      WHERE id = $1
-        AND status <> 'completed'
-    `,
-    [appointmentId],
-  );
-};
-
 const ensureAppointmentBelongsToPatient = async (appointmentId, patientId) => {
   if (!appointmentId) {
     const error = new Error('Debes seleccionar una cita para registrar la nota clinica');
@@ -636,18 +622,6 @@ export const createPatientClinicalNote = async (patientId, payload, actor) => {
 
     await client.query(
       `
-        UPDATE appointments
-        SET
-          status = 'completed',
-          updated_at = NOW()
-        WHERE id = $1
-          AND status <> 'completed'
-      `,
-      [Number(appointment.id)],
-    );
-
-    await client.query(
-      `
         UPDATE patients
         SET
           last_clinical_note_date = (
@@ -785,18 +759,6 @@ export const updatePatientClinicalNote = async (patientId, clinicalNoteId, paylo
     );
 
     await syncClinicalNoteTasks(client, patientId, Number(clinicalNoteId), payload.tasks);
-
-    await client.query(
-      `
-        UPDATE appointments
-        SET
-          status = 'completed',
-          updated_at = NOW()
-        WHERE id = $1
-          AND status <> 'completed'
-      `,
-      [Number(appointment.id)],
-    );
 
     await client.query(
       `

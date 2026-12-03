@@ -14,7 +14,7 @@ const summary = (page, title) => page.locator('summary').filter({ hasText: title
 
 async function screenshot(id, page) {
   const file = 'screenshots/' + id + '.png';
-  const showcase = /^(?:0[1-8]|1[1-6])-/.test(id);
+  const showcase = /^(?:0[1-8]|1[1-8])-/.test(id);
   const viewport = page.viewportSize();
   const main = page.getByRole('main');
   const scroll = await main.evaluate(node => ({ top: node.scrollTop, height: node.scrollHeight, width: node.scrollWidth, client: node.clientWidth }));
@@ -608,6 +608,49 @@ async function main() {
     await button(revoke, 'Confirmar').click();
     await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
     await screenshot('14-historial-paciente', patient);
+  });
+  await scenario('CARE05', async () => {
+    await professional.context().close();
+    await patient.context().close();
+    professional = await login('bp4', 1280);
+    patient = await login('bq5', 390);
+    selectedPage = professional;
+    await button(nav(professional, true), 'Mis pacientes').click();
+    await button(professional, 'Abrir atención de bq5').click();
+    await button(nav(patient), 'Mi atención').click();
+    await button(patient, 'Ver atención').click();
+    await conclude(steps(), '09:00', 2);
+    await button(professional, 'Completar cita').click();
+    await statusBox(professional).getByText(/09:00 · 60 minutos · Completada/).waitFor();
+    const day = offset => new Date(Date.now() + offset*86400000).toISOString().slice(0,10);
+    const reserve = async date => {
+      await button(professional, 'Agendar cita de seguimiento').click();
+      const dialog = professional.getByRole('dialog', { name:'Agendar cita de seguimiento' });
+      await dialog.getByLabel('Fecha de la cita de seguimiento').fill(date);
+      await dialog.locator('input[type=radio][value="11:00"]').press('Space');
+      await button(dialog, 'Reservar cita de seguimiento').click();
+      await dialog.waitFor({ state:'hidden' });
+      await professional.getByRole('region', { name:'Citas de este episodio' })
+        .getByText(new RegExp(date + ' · 11:00.*Pendiente')).waitFor();
+    };
+    await reserve(day(7));
+    await reserve(day(8));
+    assert.equal(await professional.getByRole('region', { name:'Citas de este episodio' }).getByText('Cita de seguimiento',{ exact:true }).count(),2);
+    await screenshot('17-continuidad-escritorio',professional);
+    selectedPage = patient;
+    await button(nav(patient),'Mis citas').click();
+    await patient.locator('main input[type=date]').first().fill(day(7));
+    await button(patient,'Cancelar cita').click();
+    await button(patient.getByRole('dialog',{name:'Cancelar cita'}),'Confirmar').click();
+    await patient.getByText(new RegExp(day(7)+' · 11:00 · 60 minutos · Cancelada')).waitFor();
+    assert.ok(await patient.getByText(/11:00 AM · Cita de seguimiento/).count()>0);
+    await screenshot('18-continuidad-movil',patient);
+    await focus(professional);
+    await reserve(day(7));
+    await button(nav(professional,true),'Agenda').click();
+    await professional.locator('main input[type=date]').first().fill(day(7));
+    await professional.getByText(new RegExp(day(7)+' · 11:00 · 60 minutos · Cancelada')).waitFor();
+    await professional.getByText(new RegExp(day(7)+' · 11:00 · 60 minutos · Pendiente')).waitFor();
   });
   assert.equal(events.filter(event => !event.expected).length, 0);
 }

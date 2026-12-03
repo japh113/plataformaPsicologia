@@ -35,3 +35,20 @@ test('calendar composes episode slots with identity by source and exact assignme
   assert.deepEqual(getFirstCalendarAppointments(null, assigned), []);
   assert.deepEqual(getFirstCalendarAppointments([{ ...read, appointmentSlot: { ...slot, time: '09:30' } }], assigned), []);
 });
+
+test('calendar keeps stable identities for a cancelled appointment and a new booking on the same slot', () => {
+  const slot = { date: '2026-12-10', time: '09:00', kind: 'follow_up', note: 'Privada' };
+  const summary = {
+    id: 'assignment', episodeId: 'episode', professionalName: 'Profesional',
+    historicalOnly: true,
+    appointments: [
+      { ...slot, id: 'cancelled', status: 'cancelled', canCancel: false },
+      { ...slot, id: 'new', status: 'pending', upcoming: true, canCancel: true },
+    ],
+  };
+  const rows = getFirstCalendarAppointments([summary], [{ id: summary.id, episodeId: summary.episodeId, agreementId: 'g' }]);
+  assert.deepEqual(rows.map(row => [row.id, row.statusLabel, row.agreementId, row.episodeAppointment.canCancel]), [
+    ['cancelled', 'Cancelada', undefined, false], ['new', 'Pendiente', undefined, true],
+  ]);
+  assert.doesNotMatch(JSON.stringify(rows), /Privada/);
+});

@@ -507,6 +507,7 @@ function Invitations({
         receivedInvitations.afterAction();
         setNotice('Acción registrada.');
       } else {
+        if (verb === 'unlink') overview?.invalidateAppointments();
         setNotice(verb === 'resend' ? 'Solicitud de reenvío registrada. El acuse no confirma que se haya emitido o entregado una invitación.' : 'Acción registrada.');
         refresh();
         return;

@@ -8,10 +8,11 @@ import { randomUUID } from 'node:crypto';
 let control,client;
 const actor=id=>({id,sessionVersion:0,sessionExpiresAt:Math.floor(Date.now()/1000)+3600});
 const act=()=>({operationId:randomUUID(),confirmed:true});
+const continuity=process.env.CONSULTATION_CONTINUITY_DEMO==='true';
 try{
   control=await sandboxControl({demo:true});const name='psicopanel_episode_demo';client=await createSandboxDatabase(control,name);await installBaseline(client);
   await installConsultationSandbox(client,name,{runtimeRole:'bilateral_runtime_demo',admissionRole:'admission_runtime_demo',
-    legacyRole:'consultation_legacy_demo',unifiedCare:true});await bilateralFixture(client);
+    legacyRole:'consultation_legacy_demo',unifiedCare:true,continuity});await bilateralFixture(client);
   if (process.env.UNIFIED_CARE_ENABLED === 'true') {
     // An independent record verifies ordinary access without deriving it from bilateral admission.
     await client.query("INSERT INTO psychologist_patient_access(psychologist_user_id,patient_id) VALUES ('bp2','bq4')");
@@ -19,7 +20,7 @@ try{
   if(process.env.FIRST_CONSULTATION_ENABLED==='true') {
     await client.query(`INSERT INTO psychologist_availability_blocks(psychologist_user_id,weekday,start_time,end_time)
       SELECT id,weekday,'08:00','18:00' FROM users CROSS JOIN generate_series(0,6) AS weekday
-      WHERE id IN ('bp2','bp3')`);
+      WHERE id IN ('bp2','bp3','bp4')`);
   }
   Object.assign(process.env,{BILATERAL_ENABLED:'true',BILATERAL_SECRET:'fictitious-bilateral-independent-demo-key-32bytes',BILATERAL_DATABASE_URL:'postgres://bilateral_runtime_demo:disposable_bilateral_roles@db:5432/'+name,
     ADMISSION_ENABLED:'true',ADMISSION_SECRET:'fictitious-admission-independent-demo-key-32bytes',ADMISSION_DATABASE_URL:'postgres://admission_runtime_demo:disposable_admission_roles@db:5432/'+name});
@@ -38,16 +39,20 @@ try{
     return {prepared,assigned};
   }
   const {prepared}=await prepareAdmission('bp1','bq1');
-  if(process.env.FIRST_CONSULTATION_ENABLED==='true') {
-    const {prepared:episode,assigned}=await prepareAdmission('bp3','bq3');
-    const read=()=>command(actor('bq3'),'detail',{},assigned.id);
+  async function validateAdmission(professional, patient) {
+    const {prepared:episode,assigned}=await prepareAdmission(professional,patient);
+    const read=()=>command(actor(patient),'detail',{},assigned.id);
     const write=async(who,operation,payload)=>command(actor(who),operation,
       {...act(),expectedVersion:(await read()).version,...payload},assigned.id);
     const detail=await read();
-    await write('bq3','accept',{consentVersion:detail.consentVersion,consentHash:detail.consentHash});
-    await write('bq3','save',{expectedRevision:0,answers:{reason:'Motivo ficticio',context:'Contexto ficticio'}});
-    await write('bq3','submit',{expectedRevision:1});
-    await write('bp3','validate',{episodeId:episode.episodeId,submission:1});
+    await write(patient,'accept',{consentVersion:detail.consentVersion,consentHash:detail.consentHash});
+    await write(patient,'save',{expectedRevision:0,answers:{reason:'Motivo ficticio',context:'Contexto ficticio'}});
+    await write(patient,'submit',{expectedRevision:1});
+    await write(professional,'validate',{episodeId:episode.episodeId,submission:1});
+  }
+  if(process.env.FIRST_CONSULTATION_ENABLED==='true') {
+    await validateAdmission('bp3','bq3');
+    if (continuity) await validateAdmission('bp4','bq5');
   }
   if((await client.query("SELECT count(*)::int n FROM care_relationships")).rows[0].n!==0||(await client.query("SELECT count(*)::int n FROM clinical_episodes WHERE status<>'prepared'")).rows[0].n!==0)throw new Error('Demo isolation assertion failed');
   const initial=(await client.query('SELECT risk_level,professional_context,technical_author_user_id FROM episode_private_record_versions WHERE episode_id=$1',[prepared.episodeId])).rows;

@@ -4,6 +4,7 @@ import db from '../../config/db.js';
 import { buildPatientAccessScope, ensurePsychologist, isPsychologist } from '../auth/auth.permissions.js';
 import { getEffectiveAvailabilityForDate } from '../availability/availability.service.js';
 import { logAuditEvent } from '../../utils/audit.js';
+import { writeAgenda } from './agenda-transaction.js';
 import { isHourSlotValue } from './appointments.validators.js';
 
 const normalizeDateValue = (value) => {
@@ -158,8 +159,8 @@ const getAppointmentSelectColumns = (waitlistParamIndex = null) => `
     : '0'} AS waitlist_count
 `;
 
-const fulfillWaitlistEntriesForAppointment = async ({ patientId, scheduledDate, scheduledTime }) => {
-  await db.query(
+const fulfillWaitlistEntriesForAppointment = async (client, { patientId, scheduledDate, scheduledTime }) => {
+  await client.query(
     `
       UPDATE appointment_waitlist_entries
       SET
@@ -173,7 +174,7 @@ const fulfillWaitlistEntriesForAppointment = async ({ patientId, scheduledDate, 
     [patientId, scheduledDate, scheduledTime],
   );
 
-  await normalizeWaitlistPriorityForSlot(db, { scheduledDate, scheduledTime });
+  await normalizeWaitlistPriorityForSlot(client, { scheduledDate, scheduledTime });
 };
 
 const ensureAppointmentStartAtHour = (scheduledTime) => {
@@ -234,15 +235,15 @@ const shouldValidateScheduleAvailability = ({
   nextStatus,
 }) => (
   nextStatus !== 'cancelled' && (
-    currentAppointment.status === 'cancelled'
+    ['cancelled', 'no_show'].includes(currentAppointment.status)
     || nextPatientId !== currentAppointment.patientId
     || nextScheduledDate !== currentAppointment.scheduledDate
     || nextScheduledTime !== normalizeScheduledTime(currentAppointment.scheduledTime)
   )
 );
 
-const ensurePatientAccess = async (psychologistUserId, patientId) => {
-  const accessCheck = await db.query(
+const ensurePatientAccess = async (psychologistUserId, patientId, executor = db) => {
+  const accessCheck = await executor.query(
     `
       SELECT 1
       FROM psychologist_patient_access
@@ -348,7 +349,7 @@ const ensureAppointmentAvailability = async ({
   status,
   excludeAppointmentId = null,
   excludeAppointmentIds = [],
-}) => {
+}, executor) => {
   if (['cancelled', 'no_show'].includes(status)) {
     return;
   }
@@ -362,7 +363,7 @@ const ensureAppointmentAvailability = async ({
     ),
   ];
 
-  const patientSameDayConflict = await db.query(
+  const patientSameDayConflict = await executor.query(
     `
       SELECT scheduled_time
       FROM appointments
@@ -382,7 +383,7 @@ const ensureAppointmentAvailability = async ({
     );
   }
 
-  const patientConflict = await db.query(
+  const patientConflict = await executor.query(
     `
       SELECT 1
       FROM appointments
@@ -404,7 +405,7 @@ const ensureAppointmentAvailability = async ({
     throw createScheduleConflictError('Este paciente ya tiene una cita agendada en ese horario.');
   }
 
-  const psychologistConflict = await db.query(
+  const psychologistConflict = await executor.query(
     `
       SELECT 1
       FROM appointments a
@@ -429,7 +430,7 @@ const ensureAppointmentAvailability = async ({
   }
 };
 
-const ensureInsidePsychologistAvailability = async ({ actor, scheduledDate, scheduledTime, status }) => {
+const ensureInsidePsychologistAvailability = async ({ actor, scheduledDate, scheduledTime, status }, executor) => {
   if (['cancelled', 'no_show'].includes(status)) {
     return;
   }
@@ -437,7 +438,7 @@ const ensureInsidePsychologistAvailability = async ({ actor, scheduledDate, sche
   const availability = await getEffectiveAvailabilityForDate({
     psychologistUserId: actor.id,
     date: scheduledDate,
-  });
+  }, executor);
   ensureSlotFitsAvailability({ availability, scheduledTime, status });
 };
 
@@ -461,11 +462,11 @@ export const listAppointments = async ({ date = null, actor }) => {
   return result.rows.map(mapAppointmentRow);
 };
 
-export const getAppointmentById = async (id, actor) => {
+export const getAppointmentById = async (id, actor, executor = db) => {
   const accessScope = buildPatientAccessScope(actor, 'a.patient_id', 2);
   const params = [id, ...accessScope.params];
   const waitlistParamIndex = isPsychologist(actor) ? params.push(actor.id) : null;
-  const result = await db.query(
+  const result = await executor.query(
     `
       SELECT
         ${getAppointmentSelectColumns(waitlistParamIndex)}
@@ -500,8 +501,8 @@ const insertAppointmentRow = async (client, { patientId, scheduledDate, schedule
   return result.rows[0]?.id;
 };
 
-const listRecurringAppointmentsFromCurrent = async ({ recurrenceGroupId, scheduledDate, appointmentId, actor }) => {
-  const result = await db.query(
+const listRecurringAppointmentsFromCurrent = async ({ recurrenceGroupId, scheduledDate, appointmentId, actor }, executor) => {
+  const result = await executor.query(
     `
       SELECT
         a.id,
@@ -554,10 +555,8 @@ const buildRecurringAppointmentFutureTargets = ({
   }));
 };
 
-const updateFutureRecurringAppointments = async (id, payload, actor) => {
-  ensurePsychologist(actor);
-
-  const currentAppointment = await getAppointmentById(id, actor);
+const updateFutureRecurringAppointments = async (id, payload, actor, client) => {
+  const currentAppointment = await getAppointmentById(id, actor, client);
 
   if (!currentAppointment) {
     return null;
@@ -588,7 +587,7 @@ const updateFutureRecurringAppointments = async (id, payload, actor) => {
     scheduledDate: currentAppointment.scheduledDate,
     appointmentId: Number(id),
     actor,
-  });
+  }, client);
 
   if (recurringAppointments.length === 0) return currentAppointment;
 
@@ -629,141 +628,123 @@ const updateFutureRecurringAppointments = async (id, payload, actor) => {
         scheduledTime: target.nextScheduledTime,
         status: target.nextStatus,
         excludeAppointmentIds: affectedAppointmentIds,
-      });
+      }, client);
       await ensureInsidePsychologistAvailability({
         actor,
         scheduledDate: target.nextScheduledDate,
         scheduledTime: target.nextScheduledTime,
         status: target.nextStatus,
-      });
+      }, client);
     }
   }
+  for (const target of targets) {
+    await client.query(
+      `
+        UPDATE appointments
+        SET
+          patient_id = $2,
+          scheduled_date = $3,
+          scheduled_time = $4,
+          status = $5,
+          notes = $6,
+          updated_at = NOW()
+        WHERE id = $1
+      `,
+      [
+        target.currentAppointment.id,
+        target.nextPatientId,
+        target.nextScheduledDate,
+        target.nextScheduledTime,
+        target.nextStatus,
+        target.nextNotes,
+      ],
+    );
+  }
 
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
-
-    for (const target of targets) {
-      await client.query(
-        `
-          UPDATE appointments
-          SET
-            patient_id = $2,
-            scheduled_date = $3,
-            scheduled_time = $4,
-            status = $5,
-            notes = $6,
-            updated_at = NOW()
-          WHERE id = $1
-        `,
-        [
-          target.currentAppointment.id,
-          target.nextPatientId,
-          target.nextScheduledDate,
-          target.nextScheduledTime,
-          target.nextStatus,
-          target.nextNotes,
-        ],
-      );
-    }
-
-    for (const target of targets) {
-      await logAuditEvent(client, {
-        actorUserId: actor.id, actorRole: actor.role,
-        action: target.nextStatus === 'cancelled' ? 'appointment_cancelled' : 'appointment_updated',
-        entityType: 'appointment', entityId: target.currentAppointment.id,
+  for (const target of targets) {
+    await logAuditEvent(client, {
+      actorUserId: actor.id, actorRole: actor.role,
+      action: target.nextStatus === 'cancelled' ? 'appointment_cancelled' : 'appointment_updated',
+      entityType: 'appointment', entityId: target.currentAppointment.id,
+      patientId: target.nextPatientId,
+      metadata: {
+        previousDate: target.currentAppointment.scheduledDate,
+        previousTime: target.currentAppointment.scheduledTime,
+        previousStatus: target.currentAppointment.status,
+        scheduledDate: target.nextScheduledDate, scheduledTime: target.nextScheduledTime,
+        status: target.nextStatus, scope: 'future',
+      },
+    });
+  }
+  if (targets.some((target) => target.nextStatus !== 'cancelled' && target.nextStatus !== 'no_show')) {
+    for (const target of targets.filter((entry) => entry.nextStatus !== 'cancelled' && entry.nextStatus !== 'no_show')) {
+      await fulfillWaitlistEntriesForAppointment(client, {
         patientId: target.nextPatientId,
-        metadata: {
-          previousDate: target.currentAppointment.scheduledDate,
-          previousTime: target.currentAppointment.scheduledTime,
-          previousStatus: target.currentAppointment.status,
-          scheduledDate: target.nextScheduledDate, scheduledTime: target.nextScheduledTime,
-          status: target.nextStatus, scope: 'future',
-        },
+        scheduledDate: target.nextScheduledDate,
+        scheduledTime: target.nextScheduledTime,
       });
     }
-    await client.query('COMMIT');
-
-    if (targets.some((target) => target.nextStatus !== 'cancelled' && target.nextStatus !== 'no_show')) {
-      for (const target of targets.filter((entry) => entry.nextStatus !== 'cancelled' && entry.nextStatus !== 'no_show')) {
-        await fulfillWaitlistEntriesForAppointment({
-          patientId: target.nextPatientId,
-          scheduledDate: target.nextScheduledDate,
-          scheduledTime: target.nextScheduledTime,
-        });
-      }
-    }
-
-    return getAppointmentById(id, actor);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
   }
+
+  return getAppointmentById(id, actor, client);
 };
 
 export const createAppointment = async (payload, actor) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const patientId = payload.patientId.trim();
+    const scheduledTime = normalizeScheduledTime(payload.scheduledTime);
+    ensureAppointmentStartAtHour(scheduledTime);
+    const nextStatus = payload.status || 'pending';
+    const hasPatientAccess = await ensurePatientAccess(actor.id, patientId, client);
 
-  const patientId = payload.patientId.trim();
-  const scheduledTime = normalizeScheduledTime(payload.scheduledTime);
-  ensureAppointmentStartAtHour(scheduledTime);
-  const nextStatus = payload.status || 'pending';
-  const hasPatientAccess = await ensurePatientAccess(actor.id, patientId);
-
-  if (!hasPatientAccess) {
-    return null;
-  }
-
-  const recurrence = normalizeRecurrencePayload(
-    payload.recurrence || null,
-    payload.scheduledDate,
-    nextStatus,
-  );
-
-  ensureAppointmentCompletionIsAllowed({
-    scheduledDate: payload.scheduledDate,
-    status: nextStatus,
-  });
-
-  await ensureAppointmentAvailability({
-    actor,
-    patientId,
-    scheduledDate: payload.scheduledDate,
-    scheduledTime,
-    status: nextStatus,
-  });
-  await ensureInsidePsychologistAvailability({
-    actor,
-    scheduledDate: payload.scheduledDate,
-    scheduledTime,
-    status: nextStatus,
-  });
-
-  if (recurrence) {
-    for (const recurringDate of recurrence.dates) {
-      await ensureAppointmentAvailability({
-        actor,
-        patientId,
-        scheduledDate: recurringDate,
-        scheduledTime,
-        status: nextStatus,
-      });
-      await ensureInsidePsychologistAvailability({
-        actor,
-        scheduledDate: recurringDate,
-        scheduledTime,
-        status: nextStatus,
-      });
+    if (!hasPatientAccess) {
+      return null;
     }
-  }
 
-  const client = await db.getClient();
+    const recurrence = normalizeRecurrencePayload(
+      payload.recurrence || null,
+      payload.scheduledDate,
+      nextStatus,
+    );
 
-  try {
-    await client.query('BEGIN');
+    ensureAppointmentCompletionIsAllowed({
+      scheduledDate: payload.scheduledDate,
+      status: nextStatus,
+    });
+
+    await ensureAppointmentAvailability({
+      actor,
+      patientId,
+      scheduledDate: payload.scheduledDate,
+      scheduledTime,
+      status: nextStatus,
+    }, client);
+    await ensureInsidePsychologistAvailability({
+      actor,
+      scheduledDate: payload.scheduledDate,
+      scheduledTime,
+      status: nextStatus,
+    }, client);
+
+    if (recurrence) {
+      for (const recurringDate of recurrence.dates) {
+        await ensureAppointmentAvailability({
+          actor,
+          patientId,
+          scheduledDate: recurringDate,
+          scheduledTime,
+          status: nextStatus,
+        }, client);
+        await ensureInsidePsychologistAvailability({
+          actor,
+          scheduledDate: recurringDate,
+          scheduledTime,
+          status: nextStatus,
+        }, client);
+      }
+    }
+
     const recurrenceGroupId = recurrence ? randomUUID() : null;
 
     const createdAppointmentId = await insertAppointmentRow(client, {
@@ -802,127 +783,113 @@ export const createAppointment = async (payload, actor) => {
       },
     });
 
-    await client.query('COMMIT');
-
-    const fulfilledDates = [payload.scheduledDate, ...(recurrence?.dates || [])];
-
-    for (const scheduledDate of fulfilledDates) {
-      await fulfillWaitlistEntriesForAppointment({
-        patientId,
-        scheduledDate,
-        scheduledTime,
-      });
+    if (['pending', 'completed'].includes(nextStatus)) {
+      const fulfilledDates = [payload.scheduledDate, ...(recurrence?.dates || [])];
+      for (const scheduledDate of fulfilledDates) {
+        await fulfillWaitlistEntriesForAppointment(client, { patientId, scheduledDate, scheduledTime });
+      }
     }
 
-    return getAppointmentById(createdAppointmentId, actor);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+    return getAppointmentById(createdAppointmentId, actor, client);
+  });
 };
 
 export const updateAppointment = async (id, payload, actor) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const currentAppointment = await getAppointmentById(id, actor, client);
 
-  const currentAppointment = await getAppointmentById(id, actor);
-
-  if (!currentAppointment) {
-    return null;
-  }
-
-  const nextPatientId = payload.patientId?.trim() || currentAppointment.patientId;
-  const hasPatientAccess = await ensurePatientAccess(actor.id, nextPatientId);
-
-  if (!hasPatientAccess) {
-    return null;
-  }
-
-  if (payload.recurrenceEditScope === 'future') {
-    if (payload.scheduledTime && normalizeScheduledTime(payload.scheduledTime) !== normalizeScheduledTime(currentAppointment.scheduledTime)) {
-      ensureAppointmentStartAtHour(normalizeScheduledTime(payload.scheduledTime));
+    if (!currentAppointment) {
+      return null;
     }
-    return updateFutureRecurringAppointments(id, payload, actor);
-  }
 
-  const nextScheduledDate = payload.scheduledDate || currentAppointment.scheduledDate;
-  const nextScheduledTime = normalizeScheduledTime(payload.scheduledTime || currentAppointment.scheduledTime);
-  if (nextScheduledTime !== normalizeScheduledTime(currentAppointment.scheduledTime)) {
-    ensureAppointmentStartAtHour(nextScheduledTime);
-  }
-  const nextStatus = payload.status || currentAppointment.status;
-  const recurrence = normalizeRecurrencePayload(
-    payload.recurrence || null,
-    nextScheduledDate,
-    nextStatus,
-  );
-  ensureLinkedClinicalNoteUpdateIsAllowed({
-    currentAppointment,
-    nextPatientId,
-    nextScheduledDate,
-    nextScheduledTime,
-    nextStatus,
-  });
+    const nextPatientId = payload.patientId?.trim() || currentAppointment.patientId;
+    const hasPatientAccess = await ensurePatientAccess(actor.id, nextPatientId, client);
 
-  const shouldValidateAvailability = shouldValidateScheduleAvailability({
-    currentAppointment,
-    nextPatientId,
-    nextScheduledDate,
-    nextScheduledTime,
-    nextStatus,
-  });
-  const isExistingRecurringAppointment = Boolean(currentAppointment.recurrenceGroupId);
+    if (!hasPatientAccess) {
+      return null;
+    }
 
-  ensureAppointmentCompletionIsAllowed({
-    scheduledDate: nextScheduledDate,
-    status: nextStatus,
-  });
+    if (payload.recurrenceEditScope === 'future') {
+      if (payload.scheduledTime && normalizeScheduledTime(payload.scheduledTime) !== normalizeScheduledTime(currentAppointment.scheduledTime)) {
+        ensureAppointmentStartAtHour(normalizeScheduledTime(payload.scheduledTime));
+      }
+      return updateFutureRecurringAppointments(id, payload, actor, client);
+    }
 
-  if (isExistingRecurringAppointment && recurrence) {
-    throw createValidationError('Para esta cita ya recurrente, usa la opcion de eliminar futuras si quieres cortar la serie.');
-  }
-
-  if (shouldValidateAvailability) {
-    ensureAppointmentStartAtHour(nextScheduledTime);
-    await ensureAppointmentAvailability({
-      actor,
-      patientId: nextPatientId,
-      scheduledDate: nextScheduledDate,
-      scheduledTime: nextScheduledTime,
-      status: nextStatus,
-      excludeAppointmentId: id,
+    const nextScheduledDate = payload.scheduledDate || currentAppointment.scheduledDate;
+    const nextScheduledTime = normalizeScheduledTime(payload.scheduledTime || currentAppointment.scheduledTime);
+    if (nextScheduledTime !== normalizeScheduledTime(currentAppointment.scheduledTime)) {
+      ensureAppointmentStartAtHour(nextScheduledTime);
+    }
+    const nextStatus = payload.status || currentAppointment.status;
+    const recurrence = normalizeRecurrencePayload(
+      payload.recurrence || null,
+      nextScheduledDate,
+      nextStatus,
+    );
+    ensureLinkedClinicalNoteUpdateIsAllowed({
+      currentAppointment,
+      nextPatientId,
+      nextScheduledDate,
+      nextScheduledTime,
+      nextStatus,
     });
-    await ensureInsidePsychologistAvailability({
-      actor,
+
+    const shouldValidateAvailability = shouldValidateScheduleAvailability({
+      currentAppointment,
+      nextPatientId,
+      nextScheduledDate,
+      nextScheduledTime,
+      nextStatus,
+    });
+    const isExistingRecurringAppointment = Boolean(currentAppointment.recurrenceGroupId);
+
+    ensureAppointmentCompletionIsAllowed({
       scheduledDate: nextScheduledDate,
-      scheduledTime: nextScheduledTime,
       status: nextStatus,
     });
-  }
 
-  if (recurrence) {
-    for (const recurringDate of recurrence.dates) {
+    if (isExistingRecurringAppointment && recurrence) {
+      throw createValidationError('Para esta cita ya recurrente, usa la opcion de eliminar futuras si quieres cortar la serie.');
+    }
+
+    if (shouldValidateAvailability) {
+      ensureAppointmentStartAtHour(nextScheduledTime);
       await ensureAppointmentAvailability({
         actor,
         patientId: nextPatientId,
-        scheduledDate: recurringDate,
+        scheduledDate: nextScheduledDate,
         scheduledTime: nextScheduledTime,
         status: nextStatus,
-      });
+        excludeAppointmentId: id,
+      }, client);
       await ensureInsidePsychologistAvailability({
         actor,
-        scheduledDate: recurringDate,
+        scheduledDate: nextScheduledDate,
         scheduledTime: nextScheduledTime,
         status: nextStatus,
-      });
+      }, client);
     }
-  }
 
-  const client = await db.getClient();
+    if (recurrence) {
+      for (const recurringDate of recurrence.dates) {
+        await ensureAppointmentAvailability({
+          actor,
+          patientId: nextPatientId,
+          scheduledDate: recurringDate,
+          scheduledTime: nextScheduledTime,
+          status: nextStatus,
+        }, client);
+        await ensureInsidePsychologistAvailability({
+          actor,
+          scheduledDate: recurringDate,
+          scheduledTime: nextScheduledTime,
+          status: nextStatus,
+        }, client);
+      }
+    }
 
-  try {
-    await client.query('BEGIN');
     const nextRecurrenceGroupId = recurrence
       ? randomUUID()
       : currentAppointment.recurrenceGroupId;
@@ -990,13 +957,11 @@ export const updateAppointment = async (id, payload, actor) => {
       },
     });
 
-    await client.query('COMMIT');
-
-    if (nextStatus !== 'cancelled') {
+    if (['pending', 'completed'].includes(nextStatus)) {
       const fulfilledDates = [nextScheduledDate, ...(recurrence?.dates || [])];
 
       for (const scheduledDate of fulfilledDates) {
-        await fulfillWaitlistEntriesForAppointment({
+        await fulfillWaitlistEntriesForAppointment(client, {
           patientId: nextPatientId,
           scheduledDate,
           scheduledTime: nextScheduledTime,
@@ -1004,13 +969,8 @@ export const updateAppointment = async (id, payload, actor) => {
       }
     }
 
-    return getAppointmentById(result.rows[0].id, actor);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+    return getAppointmentById(result.rows[0].id, actor, client);
+  });
 };
 
 export const deleteAppointment = async (id, actor) => {

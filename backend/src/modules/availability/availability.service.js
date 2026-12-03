@@ -1,3 +1,4 @@
+import { writeAgenda } from '../appointments/agenda-transaction.js';
 import db from '../../config/db.js';
 import { ensurePsychologist } from '../auth/auth.permissions.js';
 
@@ -147,7 +148,7 @@ const ensureAppointmentsFitBlocks = (appointments, blocks, message) => {
   throw createConflictError(`${message}: ${buildConflictPreview(conflictingAppointments)}. Reagenda o cancela esos espacios primero.`);
 };
 
-const getFutureAppointmentsForPsychologist = async (psychologistUserId, date = null) => {
+const getFutureAppointmentsForPsychologist = async (psychologistUserId, date, executor) => {
   const params = [psychologistUserId];
   const dateClause = date ? 'AND a.scheduled_date = $2' : '';
 
@@ -155,7 +156,7 @@ const getFutureAppointmentsForPsychologist = async (psychologistUserId, date = n
     params.push(date);
   }
 
-  const result = await db.query(
+  const result = await executor.query(
     `
       SELECT
         a.id,
@@ -168,13 +169,8 @@ const getFutureAppointmentsForPsychologist = async (psychologistUserId, date = n
       WHERE spa.psychologist_user_id = $1
         ${dateClause}
         AND a.status <> 'cancelled'
-        AND (
-          a.scheduled_date > CURRENT_DATE
-          OR (
-            a.scheduled_date = CURRENT_DATE
-            AND a.scheduled_time + INTERVAL '1 hour' > CURRENT_TIME
-          )
-        )
+        AND a.scheduled_date+a.scheduled_time+interval '1 hour' >
+          statement_timestamp() AT TIME ZONE 'America/Los_Angeles'
       ORDER BY a.scheduled_date ASC, a.scheduled_time ASC, a.id ASC
     `,
     params,
@@ -183,12 +179,12 @@ const getFutureAppointmentsForPsychologist = async (psychologistUserId, date = n
   return result.rows;
 };
 
-const getFutureAppointmentsForPsychologistByDates = async (psychologistUserId, dates) => {
+const getFutureAppointmentsForPsychologistByDates = async (psychologistUserId, dates, executor) => {
   if (!dates || dates.length === 0) {
     return [];
   }
 
-  const result = await db.query(
+  const result = await executor.query(
     `
       SELECT
         a.id,
@@ -201,13 +197,8 @@ const getFutureAppointmentsForPsychologistByDates = async (psychologistUserId, d
       WHERE spa.psychologist_user_id = $1
         AND a.scheduled_date = ANY($2::date[])
         AND a.status <> 'cancelled'
-        AND (
-          a.scheduled_date > CURRENT_DATE
-          OR (
-            a.scheduled_date = CURRENT_DATE
-            AND a.scheduled_time + INTERVAL '1 hour' > CURRENT_TIME
-          )
-        )
+        AND a.scheduled_date+a.scheduled_time+interval '1 hour' >
+          statement_timestamp() AT TIME ZONE 'America/Los_Angeles'
       ORDER BY a.scheduled_date ASC, a.scheduled_time ASC, a.id ASC
     `,
     [psychologistUserId, dates],
@@ -216,8 +207,8 @@ const getFutureAppointmentsForPsychologistByDates = async (psychologistUserId, d
   return result.rows;
 };
 
-const getWeeklyAvailabilityBlocks = async (psychologistUserId, weekday) => {
-  const result = await db.query(
+const getWeeklyAvailabilityBlocks = async (psychologistUserId, weekday, executor) => {
+  const result = await executor.query(
     `
       SELECT id, start_time, end_time
       FROM psychologist_availability_blocks
@@ -231,12 +222,12 @@ const getWeeklyAvailabilityBlocks = async (psychologistUserId, weekday) => {
   return result.rows.map(mapAvailabilityRow);
 };
 
-const getAvailabilityExceptionMap = async (psychologistUserId, dates) => {
+const getAvailabilityExceptionMap = async (psychologistUserId, dates, executor) => {
   if (!dates || dates.length === 0) {
     return new Map();
   }
 
-  const result = await db.query(
+  const result = await executor.query(
     `
       SELECT
         e.exception_date,
@@ -258,13 +249,13 @@ const getAvailabilityExceptionMap = async (psychologistUserId, dates) => {
   return new Map(mapExceptionRows(result.rows).map((entry) => [entry.date, entry]));
 };
 
-const getAvailabilityExceptionByDate = async (psychologistUserId, exceptionDate) => {
-  const exceptionMap = await getAvailabilityExceptionMap(psychologistUserId, [exceptionDate]);
+const getAvailabilityExceptionByDate = async (psychologistUserId, exceptionDate, executor) => {
+  const exceptionMap = await getAvailabilityExceptionMap(psychologistUserId, [exceptionDate], executor);
   return exceptionMap.get(exceptionDate) || null;
 };
 
-const ensureDatesAreUnavailableExceptions = async (psychologistUserId, dates, message) => {
-  const exceptionMap = await getAvailabilityExceptionMap(psychologistUserId, dates);
+const ensureDatesAreUnavailableExceptions = async (psychologistUserId, dates, message, executor) => {
+  const exceptionMap = await getAvailabilityExceptionMap(psychologistUserId, dates, executor);
   const invalidDates = dates.filter((date) => {
     const exception = exceptionMap.get(date);
     return !exception || !exception.isUnavailable;
@@ -277,12 +268,12 @@ const ensureDatesAreUnavailableExceptions = async (psychologistUserId, dates, me
   throw createConflictError(`${message}: ${invalidDates.slice(0, 3).join(', ')}.`);
 };
 
-const ensureDatesDoNotOverrideSpecialExceptions = async (psychologistUserId, dates) => {
+const ensureDatesDoNotOverrideSpecialExceptions = async (psychologistUserId, dates, executor) => {
   if (!dates || dates.length === 0) {
     return;
   }
 
-  const exceptionMap = await getAvailabilityExceptionMap(psychologistUserId, dates);
+  const exceptionMap = await getAvailabilityExceptionMap(psychologistUserId, dates, executor);
   const conflictingDates = dates.filter((date) => {
     const exception = exceptionMap.get(date);
     return exception && !exception.isUnavailable;
@@ -297,15 +288,15 @@ const ensureDatesDoNotOverrideSpecialExceptions = async (psychologistUserId, dat
   );
 };
 
-const ensureAvailabilityDoesNotConflictWithAppointments = async (entries, actor) => {
-  const futureAppointments = await getFutureAppointmentsForPsychologist(actor.id);
+const ensureAvailabilityDoesNotConflictWithAppointments = async (entries, actor, executor) => {
+  const futureAppointments = await getFutureAppointmentsForPsychologist(actor.id, null, executor);
 
   if (futureAppointments.length === 0) {
     return;
   }
 
   const dates = [...new Set(futureAppointments.map((appointment) => appointment.scheduled_date))];
-  const exceptionMap = await getAvailabilityExceptionMap(actor.id, dates);
+  const exceptionMap = await getAvailabilityExceptionMap(actor.id, dates, executor);
   const entriesByWeekday = new Map(entries.map((entry) => [entry.weekday, entry.blocks || []]));
 
   const conflictingAppointments = futureAppointments.filter((appointment) => {
@@ -330,8 +321,8 @@ const ensureAvailabilityExceptionDoesNotConflictWithAppointments = async ({
   exceptionDate,
   isUnavailable,
   blocks,
-}) => {
-  const futureAppointments = await getFutureAppointmentsForPsychologist(actor.id, exceptionDate);
+}, executor) => {
+  const futureAppointments = await getFutureAppointmentsForPsychologist(actor.id, exceptionDate, executor);
 
   if (futureAppointments.length === 0) {
     return;
@@ -350,15 +341,15 @@ const ensureAvailabilityExceptionDoesNotConflictWithAppointments = async ({
   );
 };
 
-const ensureExceptionDeletionDoesNotConflictWithAppointments = async (exceptionDate, actor) => {
-  const futureAppointments = await getFutureAppointmentsForPsychologist(actor.id, exceptionDate);
+const ensureExceptionDeletionDoesNotConflictWithAppointments = async (exceptionDate, actor, executor) => {
+  const futureAppointments = await getFutureAppointmentsForPsychologist(actor.id, exceptionDate, executor);
 
   if (futureAppointments.length === 0) {
     return;
   }
 
   const weekday = getWeekdayFromDateString(exceptionDate);
-  const weeklyBlocks = await getWeeklyAvailabilityBlocks(actor.id, weekday);
+  const weeklyBlocks = await getWeeklyAvailabilityBlocks(actor.id, weekday, executor);
 
   if (weeklyBlocks.length === 0) {
     throw createConflictError(
@@ -373,17 +364,19 @@ const ensureExceptionDeletionDoesNotConflictWithAppointments = async (exceptionD
   );
 };
 
-const ensureExceptionRangeDeletionDoesNotConflictWithAppointments = async (dates, actor) => {
+const ensureExceptionRangeDeletionDoesNotConflictWithAppointments = async (dates, actor, executor) => {
   if (!dates || dates.length === 0) {
     return;
   }
 
-  await Promise.all(dates.map((date) => ensureExceptionDeletionDoesNotConflictWithAppointments(date, actor)));
+  for (const date of dates) {
+    await ensureExceptionDeletionDoesNotConflictWithAppointments(date, actor, executor);
+  }
 };
 
-export const getEffectiveAvailabilityForDate = async ({ psychologistUserId, date }) => {
+export const getEffectiveAvailabilityForDate = async ({ psychologistUserId, date }, executor = db) => {
   const normalizedDate = normalizeDateValue(date);
-  const exception = await getAvailabilityExceptionByDate(psychologistUserId, normalizedDate);
+  const exception = await getAvailabilityExceptionByDate(psychologistUserId, normalizedDate, executor);
 
   if (exception) {
     return {
@@ -395,7 +388,7 @@ export const getEffectiveAvailabilityForDate = async ({ psychologistUserId, date
   }
 
   const weekday = getWeekdayFromDateString(normalizedDate);
-  const blocks = await getWeeklyAvailabilityBlocks(psychologistUserId, weekday);
+  const blocks = await getWeeklyAvailabilityBlocks(psychologistUserId, weekday, executor);
 
   return {
     source: 'weekly',
@@ -405,10 +398,10 @@ export const getEffectiveAvailabilityForDate = async ({ psychologistUserId, date
   };
 };
 
-export const listMyAvailability = async (actor) => {
+export const listMyAvailability = async (actor, executor = db) => {
   ensurePsychologist(actor);
 
-  const result = await db.query(
+  const result = await executor.query(
     `
       SELECT id, weekday, start_time, end_time
       FROM psychologist_availability_blocks
@@ -423,12 +416,9 @@ export const listMyAvailability = async (actor) => {
 
 export const updateMyAvailability = async (entries, actor) => {
   ensurePsychologist(actor);
-  await ensureAvailabilityDoesNotConflictWithAppointments(entries, actor);
+  return writeAgenda(async client => {
+    await ensureAvailabilityDoesNotConflictWithAppointments(entries, actor, client);
 
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
     await client.query('DELETE FROM psychologist_availability_blocks WHERE psychologist_user_id = $1', [actor.id]);
 
     for (const entry of entries) {
@@ -448,15 +438,8 @@ export const updateMyAvailability = async (entries, actor) => {
       }
     }
 
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-
-  return listMyAvailability(actor);
+    return listMyAvailability(actor, client);
+  });
 };
 
 export const listMyAvailabilityExceptions = async (actor) => {
@@ -485,24 +468,20 @@ export const listMyAvailabilityExceptions = async (actor) => {
 
 export const upsertMyAvailabilityException = async (exceptionDate, payload, actor) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const normalizedDate = normalizeDateValue(exceptionDate);
+    const blocks = (payload.isUnavailable ? [] : payload.blocks).map((block) => ({
+      startTime: normalizeTime(block.startTime),
+      endTime: normalizeTime(block.endTime),
+    }));
 
-  const normalizedDate = normalizeDateValue(exceptionDate);
-  const blocks = (payload.isUnavailable ? [] : payload.blocks).map((block) => ({
-    startTime: normalizeTime(block.startTime),
-    endTime: normalizeTime(block.endTime),
-  }));
+    await ensureAvailabilityExceptionDoesNotConflictWithAppointments({
+      actor,
+      exceptionDate: normalizedDate,
+      isUnavailable: Boolean(payload.isUnavailable),
+      blocks,
+    }, client);
 
-  await ensureAvailabilityExceptionDoesNotConflictWithAppointments({
-    actor,
-    exceptionDate: normalizedDate,
-    isUnavailable: Boolean(payload.isUnavailable),
-    blocks,
-  });
-
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
     await client.query(
       `
         INSERT INTO psychologist_availability_exceptions (
@@ -543,34 +522,23 @@ export const upsertMyAvailabilityException = async (exceptionDate, payload, acto
       );
     }
 
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-
-  return getAvailabilityExceptionByDate(actor.id, normalizedDate);
+    return getAvailabilityExceptionByDate(actor.id, normalizedDate, client);
+  });
 };
 
 export const createMyUnavailableAvailabilityRange = async ({ startDate, endDate }, actor) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const dates = buildDateRange(startDate, endDate);
+    await ensureDatesDoNotOverrideSpecialExceptions(actor.id, dates, client);
+    const futureAppointments = await getFutureAppointmentsForPsychologistByDates(actor.id, dates, client);
 
-  const dates = buildDateRange(startDate, endDate);
-  await ensureDatesDoNotOverrideSpecialExceptions(actor.id, dates);
-  const futureAppointments = await getFutureAppointmentsForPsychologistByDates(actor.id, dates);
+    if (futureAppointments.length > 0) {
+      throw createConflictError(
+        `No puedes bloquear este periodo porque ya existen citas agendadas dentro del rango: ${buildConflictPreview(futureAppointments)}. Reagenda o cancela esos espacios primero.`,
+      );
+    }
 
-  if (futureAppointments.length > 0) {
-    throw createConflictError(
-      `No puedes bloquear este periodo porque ya existen citas agendadas dentro del rango: ${buildConflictPreview(futureAppointments)}. Reagenda o cancela esos espacios primero.`,
-    );
-  }
-
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
 
     for (const date of dates) {
       await client.query(
@@ -599,16 +567,9 @@ export const createMyUnavailableAvailabilityRange = async ({ startDate, endDate 
       );
     }
 
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-
-  const exceptionMap = await getAvailabilityExceptionMap(actor.id, dates);
-  return dates.map((date) => exceptionMap.get(date)).filter(Boolean);
+    const exceptionMap = await getAvailabilityExceptionMap(actor.id, dates, client);
+    return dates.map((date) => exceptionMap.get(date)).filter(Boolean);
+  });
 };
 
 export const updateMyUnavailableAvailabilityRange = async (
@@ -616,32 +577,29 @@ export const updateMyUnavailableAvailabilityRange = async (
   actor,
 ) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const currentDates = buildDateRange(currentStartDate, currentEndDate);
+    const nextDates = buildDateRange(startDate, endDate);
+    const datesToRemove = differenceBetweenDateRanges(currentDates, nextDates);
+    const datesToAdd = differenceBetweenDateRanges(nextDates, currentDates);
 
-  const currentDates = buildDateRange(currentStartDate, currentEndDate);
-  const nextDates = buildDateRange(startDate, endDate);
-  const datesToRemove = differenceBetweenDateRanges(currentDates, nextDates);
-  const datesToAdd = differenceBetweenDateRanges(nextDates, currentDates);
-
-  await ensureDatesAreUnavailableExceptions(
-    actor.id,
-    currentDates,
-    'No se pudo editar el periodo porque algunas fechas ya no siguen bloqueadas',
-  );
-  await ensureDatesDoNotOverrideSpecialExceptions(actor.id, datesToAdd);
-  await ensureExceptionRangeDeletionDoesNotConflictWithAppointments(datesToRemove, actor);
-
-  const futureAppointments = await getFutureAppointmentsForPsychologistByDates(actor.id, datesToAdd);
-
-  if (futureAppointments.length > 0) {
-    throw createConflictError(
-      `No puedes mover este periodo porque ya existen citas agendadas dentro del nuevo rango: ${buildConflictPreview(futureAppointments)}. Reagenda o cancela esos espacios primero.`,
+    await ensureDatesAreUnavailableExceptions(
+      actor.id,
+      currentDates,
+      'No se pudo editar el periodo porque algunas fechas ya no siguen bloqueadas',
+      client,
     );
-  }
+    await ensureDatesDoNotOverrideSpecialExceptions(actor.id, datesToAdd, client);
+    await ensureExceptionRangeDeletionDoesNotConflictWithAppointments(datesToRemove, actor, client);
 
-  const client = await db.getClient();
+    const futureAppointments = await getFutureAppointmentsForPsychologistByDates(actor.id, datesToAdd, client);
 
-  try {
-    await client.query('BEGIN');
+    if (futureAppointments.length > 0) {
+      throw createConflictError(
+        `No puedes mover este periodo porque ya existen citas agendadas dentro del nuevo rango: ${buildConflictPreview(futureAppointments)}. Reagenda o cancela esos espacios primero.`,
+      );
+    }
+
 
     if (datesToRemove.length > 0) {
       await client.query(
@@ -681,65 +639,61 @@ export const updateMyUnavailableAvailabilityRange = async (
       );
     }
 
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-
-  const exceptionMap = await getAvailabilityExceptionMap(actor.id, nextDates);
-  return nextDates.map((date) => exceptionMap.get(date)).filter(Boolean);
+    const exceptionMap = await getAvailabilityExceptionMap(actor.id, nextDates, client);
+    return nextDates.map((date) => exceptionMap.get(date)).filter(Boolean);
+  });
 };
 
 export const deleteMyUnavailableAvailabilityRange = async ({ startDate, endDate }, actor) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const dates = buildDateRange(startDate, endDate);
+    await ensureDatesAreUnavailableExceptions(
+      actor.id,
+      dates,
+      'No se pudo desbloquear el periodo porque algunas fechas ya no siguen bloqueadas',
+      client,
+    );
+    await ensureExceptionRangeDeletionDoesNotConflictWithAppointments(dates, actor, client);
 
-  const dates = buildDateRange(startDate, endDate);
-  await ensureDatesAreUnavailableExceptions(
-    actor.id,
-    dates,
-    'No se pudo desbloquear el periodo porque algunas fechas ya no siguen bloqueadas',
-  );
-  await ensureExceptionRangeDeletionDoesNotConflictWithAppointments(dates, actor);
+    await client.query(
+      `
+        DELETE FROM psychologist_availability_exceptions
+        WHERE psychologist_user_id = $1
+          AND exception_date = ANY($2::date[])
+      `,
+      [actor.id, dates],
+    );
 
-  await db.query(
-    `
-      DELETE FROM psychologist_availability_exceptions
-      WHERE psychologist_user_id = $1
-        AND exception_date = ANY($2::date[])
-    `,
-    [actor.id, dates],
-  );
-
-  return {
-    startDate: normalizeDateValue(startDate),
-    endDate: normalizeDateValue(endDate),
-    deletedDates: dates,
-  };
+    return {
+      startDate: normalizeDateValue(startDate),
+      endDate: normalizeDateValue(endDate),
+      deletedDates: dates,
+    };
+  });
 };
 
 export const deleteMyAvailabilityException = async (exceptionDate, actor) => {
   ensurePsychologist(actor);
+  return writeAgenda(async client => {
+    const normalizedDate = normalizeDateValue(exceptionDate);
+    const existingException = await getAvailabilityExceptionByDate(actor.id, normalizedDate, client);
 
-  const normalizedDate = normalizeDateValue(exceptionDate);
-  const existingException = await getAvailabilityExceptionByDate(actor.id, normalizedDate);
+    if (!existingException) {
+      return false;
+    }
 
-  if (!existingException) {
-    return false;
-  }
+    await ensureExceptionDeletionDoesNotConflictWithAppointments(normalizedDate, actor, client);
 
-  await ensureExceptionDeletionDoesNotConflictWithAppointments(normalizedDate, actor);
+    const result = await client.query(
+      `
+        DELETE FROM psychologist_availability_exceptions
+        WHERE psychologist_user_id = $1
+          AND exception_date = $2
+      `,
+      [actor.id, normalizedDate],
+    );
 
-  const result = await db.query(
-    `
-      DELETE FROM psychologist_availability_exceptions
-      WHERE psychologist_user_id = $1
-        AND exception_date = $2
-    `,
-    [actor.id, normalizedDate],
-  );
-
-  return result.rowCount > 0;
+    return result.rowCount > 0;
+  });
 };
