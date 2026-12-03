@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,9 @@ from unittest.mock import Mock, patch
 
 import run
 from common import SuiteFailure, verify
+
+
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 
 
 class BrowserDiagnosisTest(unittest.TestCase):
@@ -39,10 +43,10 @@ class BrowserDiagnosisTest(unittest.TestCase):
                 self.assertEqual(run.main('browser'), 1)
                 verify(self.artifact)
         box.cleanup.assert_called_once()
-        report = json.loads((self.artifact / 'report.json').read_text())
+        report = json.loads((self.artifact / 'report.json').read_text(encoding='utf-8'))
         self.assertEqual(report['status'], 'failure')
         self.assertEqual(report['suites'][0]['exit'], 23)
-        return self.summary.read_text()
+        return self.summary.read_text(encoding='utf-8')
 
     def test_failure_summary_reuses_sealed_artifact_and_excludes_private_fields(self):
         private = 'CI_SENSITIVE_FIXTURE\n::error:: | `arbitrary` [link](https://private.invalid/?query=value)'
@@ -53,19 +57,98 @@ class BrowserDiagnosisTest(unittest.TestCase):
                         'path': private, 'body': private, 'headers': {'Authorization': private}},
                        {'scenario': 'CARE04', 'kind': 'http', 'expected': True, 'status': 403},
                        {'scenario': 'CARE04', 'type': private, 'expected': False, 'status': 501}],
-            'screenshots': [{'scenario': 'CARE04', 'file': 'screenshots/care-failure.png', 'secretsMasked': True}],
             'stdout': private,
         }
-        screenshots = self.browser / 'out' / 'screenshots'
-        screenshots.mkdir(parents=True)
-        (screenshots / 'care-failure.png').write_bytes(b'\x89PNG\r\n\x1a\n')
         summary = self.fail_browser(json.dumps(evidence).encode())
         self.assertIn('Suite: `CARE`', summary)
         self.assertIn('`CARE04` · `timeout`', summary)
         self.assertIn('`CARE04` · `unexpected-http` · HTTP 429', summary)
         self.assertIn(f'`report.json` in artifact `ci-browser-123-2-{"a" * 40}`', summary)
         self.assertNotRegex(summary, 'CI_SENSITIVE_FIXTURE|::error::|private.invalid|403|501')
-        self.assertTrue((self.artifact / 'failure-CARE/screenshots/CARE04-1.png').is_file())
+
+    def capture_failure(self):
+        evidence = {
+            'results': [{'id': 'CARE04', 'status': 'FAIL', 'failureCategory': 'timeout'}],
+            'screenshots': [{'scenario': 'CARE04', 'file': 'screenshots/care-failure.png', 'secretsMasked': True}],
+        }
+        summary = self.fail_browser(json.dumps(evidence).encode())
+        self.assertIn('`CARE04` · `timeout`', summary)
+        self.assertIn('`report.json` in artifact', summary)
+        return verify(self.artifact)
+
+    def assert_capture_rejected(self):
+        self.assertEqual(set(self.capture_failure()), {'report.json'})
+        report = json.loads((self.artifact / 'report.json').read_text(encoding='utf-8'))
+        self.assertNotIn('browserFailureScreenshots', report)
+
+    @unittest.skipUnless(os.name == 'posix', 'Browser capture export runs on POSIX')
+    def test_exports_regular_capture(self):
+        screenshots = self.browser / 'out' / 'screenshots'
+        screenshots.mkdir(parents=True)
+        (screenshots / 'care-failure.png').write_bytes(PNG_SIGNATURE)
+        exported = 'failure-CARE/screenshots/CARE04-1.png'
+        self.assertEqual(set(self.capture_failure()), {'report.json', exported})
+        self.assertEqual((self.artifact / exported).read_bytes(), PNG_SIGNATURE)
+
+    @unittest.skipUnless(os.name == 'posix', 'Browser capture export runs on POSIX')
+    def test_rejects_link_to_external_capture(self):
+        screenshots = self.browser / 'out' / 'screenshots'
+        screenshots.mkdir(parents=True)
+        outside = self.root / 'external.png'
+        outside.write_bytes(PNG_SIGNATURE)
+        (screenshots / 'care-failure.png').symlink_to(outside)
+        self.assert_capture_rejected()
+
+    @unittest.skipUnless(os.name == 'posix', 'Browser capture export runs on POSIX')
+    def test_rejects_hard_link_to_external_capture(self):
+        screenshots = self.browser / 'out' / 'screenshots'
+        screenshots.mkdir(parents=True)
+        outside = self.root / 'external.png'
+        outside.write_bytes(PNG_SIGNATURE)
+        os.link(outside, screenshots / 'care-failure.png')
+        self.assert_capture_rejected()
+
+    @unittest.skipUnless(os.name == 'posix', 'Browser capture export runs on POSIX')
+    def test_rejects_linked_capture_parents(self):
+        out = self.browser / 'out'
+        outside = self.root / 'external'
+        (outside / 'screenshots').mkdir(parents=True)
+        (outside / 'screenshots' / 'care-failure.png').write_bytes(PNG_SIGNATURE)
+        with self.subTest(component='out'):
+            out.symlink_to(outside, target_is_directory=True)
+            self.assert_capture_rejected()
+        out.unlink()
+        out.mkdir()
+        with self.subTest(component='screenshots'):
+            self.artifact = self.root / 'export-screenshots' / 'browser'
+            (out / 'screenshots').symlink_to(outside / 'screenshots', target_is_directory=True)
+            self.assert_capture_rejected()
+
+    @unittest.skipUnless(os.name == 'posix', 'Browser capture export runs on POSIX')
+    def test_rejects_fifo_without_blocking(self):
+        screenshots = self.browser / 'out' / 'screenshots'
+        screenshots.mkdir(parents=True)
+        os.mkfifo(screenshots / 'care-failure.png')
+
+        def deadline(*_):
+            self.fail('Capture collection blocked on a FIFO')
+
+        original = signal.signal(signal.SIGALRM, deadline)
+        signal.alarm(2)
+        try:
+            self.assert_capture_rejected()
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, original)
+
+    @unittest.skipUnless(os.name == 'posix', 'Browser capture export runs on POSIX')
+    def test_rejects_missing_or_invalid_capture_and_keeps_diagnosis(self):
+        screenshots = self.browser / 'out' / 'screenshots'
+        screenshots.mkdir(parents=True)
+        self.assert_capture_rejected()
+        shot = screenshots / 'care-failure.png'
+        shot.write_bytes(b'not a PNG')
+        self.assert_capture_rejected()
 
     def test_missing_or_invalid_evidence_leaves_suite_only(self):
         for evidence in (None, b'{', b'\xff', b'[]', b'{"results": {}, "events": [null]}'):

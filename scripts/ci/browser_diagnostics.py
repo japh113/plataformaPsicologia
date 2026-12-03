@@ -1,7 +1,10 @@
 """Project private browser results into the existing failure report and job summary."""
 import json
+import os
 import re
 import shutil
+import stat
+from contextlib import ExitStack
 from pathlib import Path
 
 from browser_contract import KINDS
@@ -10,6 +13,41 @@ from browser_contract import KINDS
 def records(data, key):
     value = data.get(key)
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def copy_failure_capture(source, name, dest):
+    if os.open not in os.supports_dir_fd:
+        return False
+    parts = source.parts[1:] if source.anchor else source.parts
+    if '..' in parts:
+        return False
+    with ExitStack() as descriptors:
+        # Pin each directory before opening its child. No component may be a symlink.
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        parent = os.open(source.anchor or '.', flags)
+        descriptors.callback(os.close, parent)
+        for part in parts:
+            parent = os.open(part, flags, dir_fd=parent)
+            descriptors.callback(os.close, parent)
+
+        # Nonblocking open lets us identify a FIFO without waiting for a writer.
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        descriptors.callback(os.close, fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False
+        with os.fdopen(fd, 'rb', closefd=False) as image:
+            if image.read(8) != b'\x89PNG\r\n\x1a\n':
+                return False
+            image.seek(0)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with dest.open('wb') as output:
+                    shutil.copyfileobj(image, output)
+            except OSError:
+                dest.unlink(missing_ok=True)
+                raise
+    return True
 
 
 def collect_failure(kind, directory, target, report):
@@ -54,20 +92,11 @@ def collect_failure(kind, directory, target, report):
             continue
         if not isinstance(filename, str) or not re.fullmatch(r'(?:screenshots/)?[a-zA-Z0-9_-]+\.png', filename):
             continue
-        path = source / Path(filename).name
         dest = target / ('failure-' + kind) / 'screenshots' / f'{case}-{index}.png'
         try:
-            if path.is_symlink():
+            if not copy_failure_capture(source, Path(filename).name, dest):
                 continue
-            with path.open('rb') as image:
-                if image.read(8) != b'\x89PNG\r\n\x1a\n':
-                    continue
-                image.seek(0)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with dest.open('wb') as output:
-                    shutil.copyfileobj(image, output)
         except OSError:
-            dest.unlink(missing_ok=True)
             continue
         report.setdefault('browserFailureScreenshots', []).append(str(dest.relative_to(target)))
 
