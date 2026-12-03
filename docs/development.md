@@ -1,6 +1,6 @@
 # Desarrollo, Docker/WSL y validación
 
-Estado al 29 de octubre de 2026: base `main` `a1720245083008399a3543ca4b794ec4d1289d5a`; A/B/C/D1/D2 y #25–#27 integrados. [Estado operativo y backlog](operational-status.md). [Contrato D2](private-professional-management.md) y [evidencia D2](private-professional-validation.md) conservan el corte de su entrega; no son una nueva autorización de ensayos. D3, nuevas vinculaciones y activación/permisos por episodio pendientes; instalación y despliegue habitual sin acreditar.
+Consultar el [checkpoint](project-checkpoint.md) para el estado integrado, los escenarios ficticios y sus fronteras de habilitación. Los procedimientos de este documento se aplican al destino autorizado para cada encargo.
 
 Procedimientos contrastados con [compose.yaml](../compose.yaml), [Dockerfile backend](../backend/Dockerfile), [Dockerfile frontend](../frontend/Dockerfile) y [package.json backend](../backend/package.json)/[frontend](../frontend/package.json). Documentar un comando no autoriza ejecutarlo. La CI integrada usa exclusivamente runners estándar GitHub-hosted Ubuntu, sandboxes nuevos y ensayos ficticios; [implementación y límites](ci-implementation.md).
 

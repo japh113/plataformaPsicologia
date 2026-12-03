@@ -2,6 +2,8 @@
 
 ## Corte y autoridad
 
+La consolidación posterior al hito 3 conserva el corpus existente. [AGENTS](../AGENTS.md) mantiene las normas permanentes, el [checkpoint](project-checkpoint.md) registra el corte operativo, el [roadmap](product/roadmap.md) contiene la prioridad y la única matriz de backlog, y [decisiones](product/decisions.md) y [reglas](product/business-rules.md) fijan producto aprobado e invariantes. Los contratos técnicos especifican autorización, estados, restricciones y pruebas. Los informes conservan evidencia por fecha y SHA.
+
 Actualización del 18 de noviembre de 2026 para el único incremento dirigido 017: sin altas, traslados ni eliminaciones de Markdown. Decisiones registra las precisiones autorizadas; stage2a contiene el contrato 017; privacidad distingue declaraciones dirigidas y valoración; desarrollo/índice/checkpoint/roadmap/AGENTS reflejan el mismo alcance. La matriz histórica siguiente conserva su corte y no acredita pruebas nuevas.
 
 **Actualización delimitada del 13 de noviembre de 2026**, base `e2dbec786dc71ce9f31000497d52c1740cca7753` (#66): el corpus sigue en 57 Markdown, sin altas/traslados/eliminaciones. D-VIN-01–07 en decisiones es la autoridad aprobada de invitaciones; reglas RN-34/39 y contrato stage2a se sincronizan, con propuestas técnicas y bloqueantes separados. Checkpoint/roadmap/índice actualizan continuidad posterior a #66. La matriz de consumidores y auditoría siguientes preserva el corte del 9 de noviembre, no se presenta como recenso nuevo; no se ejecutan consumidores de bases ni se modifica CI.
@@ -20,7 +22,7 @@ El análisis remoto cubre esos cuerpos, no pretende enumerar comentarios histór
 
 ## Matriz por archivo
 
-Estado posterior a este PR para las entradas actualizadas; en el resto se conserva la evaluación del contenido base. «Fuente» es destino principal de autoridad complementaria/sucesora; los contratos canónicos conservan autoridad propia dentro de su alcance.
+Estado del corte de la auditoría original para las entradas de esa entrega; consultar los documentos enlazados para su vigencia actual. «Fuente» es destino principal de autoridad complementaria/sucesora; los contratos canónicos conservan autoridad propia dentro de su alcance.
 
 | Ruta y propósito | Clase | Estado | Fuente principal | Referencias entrantes / consumidores relevantes | Información exclusiva | Acción recomendada | Justificación |
 | --- | --- | --- | --- | --- | --- | --- | --- |
