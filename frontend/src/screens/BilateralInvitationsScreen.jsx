@@ -715,7 +715,7 @@ function Invitations({
             </div>
           </header>
           {showAdmission ? <IndividualCare key={agreement.id} agreement={agreement} professional={professional}
-            initialEpisode={initialEpisode} consultationSummaries={consultations?.data} manageAgreement={manageAgreement} agreementTerms={terms} onChange={overview?.refreshIfStale} /> : <>
+            initialEpisode={initialEpisode} overview={overview} manageAgreement={manageAgreement} agreementTerms={terms} /> : <>
             {terms}
             {manageAgreement && <CareDisclosure label="Gestionar vinculación">{manageAgreement}</CareDisclosure>}
           </>}

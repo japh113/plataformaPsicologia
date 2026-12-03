@@ -608,7 +608,7 @@ async function main() {
     await button(revoke, 'Confirmar').click();
     await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
     await screenshot('14-historial-paciente', patient);
-  }, [429]);
+  });
   assert.equal(events.filter(event => !event.expected).length, 0);
 }
 

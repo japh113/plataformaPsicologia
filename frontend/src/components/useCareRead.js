@@ -12,6 +12,7 @@ export function useCareRead(path, agreementId, audience, immediate = true) {
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
+    const readAt = performance.now();
     setRead(previous => ({
       scope, data: retain && previous.scope === scope ? previous.data : null,
       incomplete: retain && previous.scope === scope && previous.incomplete, error: '', loading: true,
@@ -26,7 +27,7 @@ export function useCareRead(path, agreementId, audience, immediate = true) {
         signal.throwIfAborted();
         return apiRequest(path, options);
       });
-      if (!signal.aborted) setRead({ scope, data: result.data, incomplete: result.incomplete === true, error: '', loading: false });
+      if (!signal.aborted) setRead({ scope, data: result.data, incomplete: result.incomplete === true, error: '', loading: false, readAt });
     } catch (failure) {
       if (!signal.aborted) setRead({ scope, data: null, error: failure.message, loading: false, status: failure.status });
     }

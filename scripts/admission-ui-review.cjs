@@ -18,7 +18,7 @@ async function waitForGate(gate,label){
 }
 function watch(p){p.on('pageerror',()=>events.push({scenario:current,type:'pageerror',expected:false}));p.on('response',r=>{if(r.status()>=400)events.push({scenario:current,type:'http',status:r.status(),expected:allowed.has(r.status())});});}
 async function shot(id,p=pac||psy){await p.screenshot({path:out+'/screenshots/'+id+'.png',fullPage:true,animations:'disabled',mask:[p.locator('input'),p.locator('textarea'),p.getByText(/@|Password demo:/)],maskColor:'#475569'});screenshots.push({file:'screenshots/'+id+'.png',scenario:current,secretsMasked:true});save();}
-async function scenario(id,fn,statuses=[]){current=id;allowed=new Set(statuses);try{await fn();await shot(id);results.push({id,status:'PASS'});}catch(e){fs.writeFileSync(control+'/browser-failure.txt',e.stack||e.message);results.push({id,status:'FAIL',failureCategory:e.name==='TimeoutError'?'timeout':'assertion'});try{await shot(id+'-failure');}catch{}save();throw Error('Scenario '+id+' failed');}save();console.log(id+' PASS');}
+async function scenario(id,fn,statuses=[],failurePage){current=id;allowed=new Set(statuses);try{await fn();await shot(id);results.push({id,status:'PASS'});}catch(e){fs.writeFileSync(control+'/browser-failure.txt',e.stack||e.message);results.push({id,status:'FAIL',failureCategory:e.name==='TimeoutError'?'timeout':'assertion'});try{await shot(id+'-failure',failurePage);}catch{}save();throw Error('Scenario '+id+' failed');}save();console.log(id+' PASS');}
 async function submitLogin(p,id){
   await p.locator('input[name=email]').fill(id+'@bilateral.invalid');
   await p.locator('input[name=password]').fill('Episode-Demo-Only-284!');
@@ -297,11 +297,27 @@ async function main(){
    await psy.getByText(/Documento 2 · Documentado/).waitFor();const r=(await json(psy,'/'+selected+'/directed/record')).body.data;assert.equal(r.current,null);assert.equal(r.documentRevision,2);assert.equal(r.history.length,1);await openDirected(pac);assert.equal((await json(pac,'/'+selected)).body.data.documents.length,2);await pac.getByText(/VERSION_DIRIGIDA_CORREGIDA/).waitFor();
  });
  await scenario('ADM19',async()=>{
-   await psy.getByLabel('Contexto profesional privado',{exact:true}).fill('TEXTO_DIRIGIDO_LOCAL');await psy.getByLabel('Riesgo profesional',{exact:true}).selectOption('low');
+   const panel=psy.getByRole('region',{name:'Valoración profesional privada',exact:true});
+   const confirmation=panel.getByLabel(/Registro expresamente esta valoración/);
+   const localContext=panel.getByLabel('Contexto profesional privado',{exact:true});
+   const recordAssessment=()=>Promise.all([
+     psy.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/api/admissions/'+selected+'/directed/assess'),
+     button(panel,'Registrar valoración privada').click(),
+   ]);
+   await localContext.fill('TEXTO_DIRIGIDO_LOCAL');await panel.getByLabel('Riesgo profesional',{exact:true}).selectOption('low');
    const d=(await json(psy,'/'+selected)).body.data;assert.equal((await json(psy,'/'+selected+'/directed/validate',{operationId:crypto.randomUUID(),confirmed:true,expectedVersion:d.version,documentRevision:2,episodeId:d.episodeId})).status,200);
-   await psy.getByLabel(/Registro expresamente esta valoración/).check();await button(psy,'Registrar valoración privada').click();await psy.getByText(/Tu texto local se conserva/).waitFor();assert.equal(await psy.getByLabel('Contexto profesional privado',{exact:true}).inputValue(),'TEXTO_DIRIGIDO_LOCAL');
-   await button(psy,'Actualizar referencias y conservar texto').click();await psy.waitForLoadState('networkidle');await psy.getByLabel(/Registro expresamente esta valoración/).check();await button(psy,'Registrar valoración privada').click();await psy.getByText('Contexto vigente: TEXTO_DIRIGIDO_LOCAL',{exact:true}).waitFor();
- },[409]);
+   await confirmation.check();
+   const [conflict]=await recordAssessment();assert.equal(conflict.status(),409);
+   await panel.getByText(/Tu texto local se conserva/).waitFor();assert.equal(await localContext.inputValue(),'TEXTO_DIRIGIDO_LOCAL');
+   assert.equal(await confirmation.isDisabled(),true);
+   await button(panel,'Actualizar referencias y conservar texto').click();
+   await psy.getByText(/Estado: Aceptada · Validación registrada/).waitFor();
+   assert.equal(await localContext.inputValue(),'TEXTO_DIRIGIDO_LOCAL');
+   assert.equal(await confirmation.isChecked(),false);
+   await confirmation.check();
+   const [registered]=await recordAssessment();assert.equal(registered.status(),200);
+   await panel.getByText('Contexto vigente: TEXTO_DIRIGIDO_LOCAL',{exact:true}).waitFor();
+ },[409],psy);
  await scenario('ADM21',async()=>{
    const d=(await json(psy,'/'+selected)).body.data,recordPattern='**/admissions/'+selected+'/directed/record',parentPattern='**/admissions/'+selected;
    let releaseChild,releaseParent,childSeen,parentSeen,recordCount=0;

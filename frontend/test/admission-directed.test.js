@@ -24,8 +24,12 @@ async function fixture(){
     render:async(id='a',professional=true)=>act(async()=>root.render(React.createElement(Directed,{key:id,id,professional}))),
     resolve:async(i,data)=>act(async()=>calls[i].resolve({data})),reject:async(i,status)=>act(async()=>calls[i].reject(Object.assign(new Error('Fallo controlado'),{status}))),
     edit:async()=>act(async()=>{for(const [i,n]of all('textarea').entries()){n.value=['LOCAL_REASON','LOCAL_CONTEXT'][i];n.dispatchEvent(new Event('input',{bubbles:true}));}}),
-    confirm:async()=>act(async()=>{const n=all('input').at(-1);assert.equal(n.disabled,false);n.checked=true;n.click();}),
+    confirm:async(index=-1)=>act(async()=>{const n=all('input').at(index);assert.equal(n.disabled,false);n.checked=true;n.click();}),
     click:async label=>act(async()=>{assert.equal(button(label).disabled,false);button(label).click();}),
+    submitAssessment:async()=>act(async()=>{
+      assert.equal(button('Registrar valoración privada').disabled,false);
+      all('form')[0].dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+    }),
     close:async()=>{await act(async()=>root.unmount());document.body.removeChild(container);delete globalThis.__directedApi;}};
 }
 for(const status of [409,503])test(`directed document ${status} retains local declarations requires refresh and releases busy`,async()=>{
@@ -73,4 +77,56 @@ test('P2-77-A: child denial invalidates a retained parent 200 and requires expli
     assert.match(h.text(),/DENIED_DOCUMENT_SENTINEL/);assert.equal(h.button('Validar expresamente esta versión ficticia').disabled,true);
     await h.confirm();assert.equal(h.button('Validar expresamente esta versión ficticia').disabled,false);
   }finally{await h.close();}
+});
+
+async function refreshAssessmentAfterConflict(h) {
+  const incorporated = detail('a', {
+    latestDocument: 2, reviewState: 'documented',
+    documents: [{ revision: 2, declarations: { reason: 'MOTIVO', context: 'DECLARACIÓN' }, recordedAt: '2026-11-18T12:00:00Z' }],
+  });
+  const record = { episodeId: '101', version: 3, expectedRevision: 2, documentRevision: 2, canAssess: true, current: null, history: [] };
+  await h.render();
+  await h.resolve(0, incorporated);
+  await h.resolve(1, record);
+  await h.edit();
+  await h.confirm(0);
+  await h.submitAssessment();
+  assert.equal(JSON.parse(h.calls[2].options.body).expectedVersion, 3);
+  await h.reject(2, 409);
+  assert.match(h.text(), /Tu texto local se conserva/);
+  assert.deepEqual(h.values(), ['LOCAL_REASON']);
+  await h.click('Actualizar referencias y conservar texto');
+  await h.resolve(3, { ...incorporated, version: 4, reviewState: 'validated' });
+  const updated = { ...record, version: 4 };
+  await h.resolve(4, updated);
+  assert.equal(h.calls[5].path, '/admissions/a/directed/record');
+  assert.equal(h.button('Registrar valoración privada').disabled, true);
+  await h.confirm(0);
+  return updated;
+}
+
+test('ADM19 keeps the new confirmation when the follow-up read repeats the exact assessment references', async () => {
+  const h = await fixture();
+  try {
+    const updated = await refreshAssessmentAfterConflict(h);
+    await h.resolve(5, updated);
+    await h.submitAssessment();
+    const body = JSON.parse(h.calls[6].options.body);
+    assert.equal(body.expectedVersion, 4);
+    assert.equal(body.expectedRevision, 2);
+    assert.equal(body.context, 'LOCAL_REASON');
+  } finally { await h.close(); }
+});
+
+test('ADM19 requires a fresh confirmation when the follow-up read changes assessment revision', async () => {
+  const h = await fixture();
+  try {
+    const updated = await refreshAssessmentAfterConflict(h);
+    await h.resolve(5, { ...updated, expectedRevision: 3 });
+    assert.equal(h.button('Registrar valoración privada').disabled, true);
+    assert.deepEqual(h.values(), ['LOCAL_REASON']);
+    await h.confirm(0);
+    await h.submitAssessment();
+    assert.equal(JSON.parse(h.calls[6].options.body).expectedRevision, 3);
+  } finally { await h.close(); }
 });
