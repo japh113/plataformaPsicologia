@@ -1,14 +1,12 @@
 # Documentación de PsicoPanel
 
-Continuidad vigente en el [checkpoint](project-checkpoint.md), corte del **1 de diciembre de 2026**, base `main` `d0f07b599c08166481b62697f4fdf936b203c193`, merge #89. **2A parcial** con SQL 001–023 integrado.
-
-El incremento #29 integró el [directorio de ensayo y la publicación optativa](identity-directory-delivery-plan.md#implementación-d3-y-demo-del-directorio). Los [hitos aprobados](product/roadmap.md#planificación-vigente-por-hitos-funcionales) mantienen la admisión y la primera consulta individual ficticia ya integradas.
+Consultar el [checkpoint](project-checkpoint.md) para el estado de main, capacidades verificadas y bloqueantes. Las prioridades y el backlog se mantienen en el [roadmap](product/roadmap.md#planificación-vigente-por-hitos-funcionales).
 
 ## Ruta mínima de lectura
 
 1. [AGENTS](../AGENTS.md): reglas y alcance/autorización.
 2. [Checkpoint](project-checkpoint.md): qué está integrado, qué sigue cerrado, seguridad/CI y cómo retomar.
-3. [Roadmap vigente](product/roadmap.md#planificación-vigente-por-hitos-funcionales): prioridades por resultado, dependencias y [13 Issues](product/roadmap.md#matriz-de-los-13-issues-abiertos).
+3. [Roadmap vigente](product/roadmap.md#planificación-vigente-por-hitos-funcionales): prioridades por resultado, dependencias y [matriz de Issues](product/roadmap.md#matriz-de-issues-abiertos).
 4. Decisiones/reglas y contratos concretos de la tabla siguiente, según tarea.
 5. Informes históricos solo cuando aporten evidencia necesaria. El [inventario de 57 Markdown](documentation-inventory.md) registra propósito, autoridad, consumidores, contenido exclusivo y acciones de mantenimiento.
 
@@ -18,8 +16,8 @@ No hace falta leer todo docs/ para iniciar una tarea. [README raíz](../README.m
 
 | Necesidad | Fuente y frontera |
 | --- | --- |
-| Decidir producto | [Visión](product/vision.md), [ADR/AB](product/decisions.md), [reglas RN](product/business-rules.md). ADR-031/032 aprobados con límites; D21 no aprobada. Producto aprobado no significa implementado. |
-| Saber qué está implementado | [Checkpoint](project-checkpoint.md), [arquitectura](architecture.md) y código del SHA consultado. La arquitectura conserva cortes anteriores; checkpoint y contrato de objetivos distinguen integración 001–017 de la retirada de esta rama. |
+| Decidir producto | [Visión](product/vision.md), [ADR/AB](product/decisions.md), [reglas RN](product/business-rules.md). [MVP individual y evolución incremental](product/decisions.md#mvp-individual-y-evolución-incremental), ADR-031/032 con sus límites y D21 pendiente de aprobación. |
+| Saber qué está implementado | [Checkpoint](project-checkpoint.md), [arquitectura](architecture.md) y código del SHA consultado. Consultar los contratos de cada dominio para las fronteras de ensayo, autorización y operación. |
 | Elegir siguiente trabajo | [Hitos vigentes](product/roadmap.md#planificación-vigente-por-hitos-funcionales). Cada incremento requiere su propio alcance. Las etapas 0–6/2A–2E conservan la trazabilidad de requisitos. |
 | Ver seguridad actual | [Checkpoint](project-checkpoint.md#seguridad-y-ci) y [triage histórico](security-codeql-triage.md). La evidencia distingue fecha, superficie y SHA. |
 | Desarrollar/verificar | [Desarrollo Docker/WSL](development.md), [CI implementada](ci-implementation.md). Destinos nuevos autorizados, siete checks, artifacts 14 días por HEAD/base/merge/intento. |
@@ -28,7 +26,7 @@ No hace falta leer todo docs/ para iniciar una tarea. [README raíz](../README.m
 | Episodios/participantes y privacidad | [Paralelos/pareja](parallel-couple-episodes.md), [fundamentos 003/008](clinical-episodes-foundation.md), [evaluación denegadora](episode-authorization-foundation.md), [recursos](episode-resource-resolution.md). Estructura preparada, sin permisos positivos. |
 | Procedencia privada y mínimos técnicos | [Elegibilidad/009](private-note-read-eligibility.md), [originales/010](private-note-origins.md), [resolver/011](private-note-origin-resolver.md). Los tres contratos se complementan; 011 ya integrado #54, no conectado a lectores operativos. |
 | Inventario de datos y destinatarios | [Privacidad/DTO actual y objetivo 2A](patient-response-privacy.md#consolidación-2a--inventario-y-permisos-objetivo). [Alternativas de audiencia #51](patient-response-privacy.md#propuesta-2a--contrato-de-audiencia-verificable) siguen propuestas salvo subconjunto ADR-032; materiales/publicación no aprobados en bloque. |
-| Admisión/entrevistas y vinculación | [D-VIN-01–07](product/decisions.md#decisiones-aprobadas-d-vin-01-a-d-vin-07--vinculación-bilateral) y [contrato canónico de invitaciones](stage2a-identity-directory-intake.md#invitaciones-bilaterales-seguras--contrato-del-primer-incremento): A aprobada, 14 días, primer corte adulto registrado con email/teléfono vigentes verificados; [D-VIN-08–14](product/decisions.md#decisiones-aprobadas-d-vin-08-a-d-vin-14--precisiones-del-contrato-bilateral) precisa referencia privada, cuotas, terminación/restricciones, evidencia, conservación ficticia y unicidad. 013 ya implementa el primer acuerdo ficticio; el [contrato de solicitudes públicas individuales](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo) se implementa en esta rama. Otras vías, uso real y activación ordinaria siguen pendientes. [Contrato objetivo en dos modalidades](stage2a-identity-directory-intake.md#admisión-clínica-y-entrevistas--contrato-objetivo); D-01–D-12 son propuestas técnicas distintas de D01–D20 clínicos. Validación profesional backend/DB pendiente antes de activación, editor avanzado fuera del MVP. |
+| Admisión/entrevistas y vinculación | [D-VIN-01–07](product/decisions.md#decisiones-aprobadas-d-vin-01-a-d-vin-07--vinculación-bilateral) y [contrato canónico de invitaciones](stage2a-identity-directory-intake.md#invitaciones-bilaterales-seguras--contrato-del-primer-incremento): A aprobada, 14 días, primer corte adulto registrado con email/teléfono vigentes verificados; [D-VIN-08–14](product/decisions.md#decisiones-aprobadas-d-vin-08-a-d-vin-14--precisiones-del-contrato-bilateral) precisa referencia privada, cuotas, terminación/restricciones, evidencia, conservación ficticia y unicidad. 013 ya implementa el primer acuerdo ficticio; el [contrato de solicitudes públicas individuales](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo) se integró en #90 para ensayo ficticio. Otras vías, uso real y activación ordinaria siguen pendientes. [Contrato objetivo en dos modalidades](stage2a-identity-directory-intake.md#admisión-clínica-y-entrevistas--contrato-objetivo); D-01–D-12 son propuestas técnicas distintas de D01–D20 clínicos. La primera consulta ficticia exige validación profesional en backend/DB. El editor avanzado queda fuera del MVP. |
 | Lectores/escritores existentes | [Seguimiento #27](patient-follow-up.md), [objetivos #26](objective-completion-authorization.md), [privacidad #25](patient-response-privacy.md#contrato-revisado), [integridad/historia](clinical-data-integrity.md). Versiones de notas no equivalen a finalización/adendas #35. |
 | Barreras a revalidar | [Mutaciones legacy/AB-23](stage2a-legacy-mutations.md). Nuevas/existentes bloqueadas; no retirar fallback parcialmente ni atribuir historia por inferencia. |
 
@@ -52,4 +50,4 @@ Estos informes conservan fecha, SHA, resultados y límites de **su** entrega. «
 
 Checkpoint se actualiza sin acumular todos los PRs; ADR preservan decisiones, roadmap prioridades/dependencias, contratos comportamientos exigibles, Issues trabajo/estado, e informes evidencia fechada por commit. Al integrar una entrega, verificar main y ajustar las entradas vigentes, dejando enlaces a historia. Inventario se amplía con cada documento nuevo; el tamaño no decide su valor. [Limpieza propuesta](documentation-inventory.md#segundo-pr-de-limpieza-propuesto-no-autorizado) requiere otro alcance: no mover/eliminar/fusionar archivos en este PR.
 
-Mantener `prepared`, `allowed:false`, `audienceVerified:false`, AB-23, originales privados y separación backoffice/clínica. Conservar SQL 001–023/manifiesto/hashes; sin bases habituales, datos reales, migraciones, publicación, proveedores, merge o despliegue por inferencia documental.
+Mantener `prepared`, `allowed:false`, `audienceVerified:false`, AB-23, originales privados y separación backoffice/clínica. Conservar SQL 001–024/manifiesto/hashes; sin bases habituales, datos reales, migraciones, publicación, proveedores, merge o despliegue por inferencia documental.

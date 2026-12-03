@@ -1,12 +1,14 @@
 # Registro de decisiones de producto y arquitectura
 
-Consolidación clínica documental del 28 de octubre de 2026: base verificada `main` `021c12e2481a3a2c4f74b65a37e468c28634bc92`. [Evidencia anonimizada](../couple-clinical-evidence.md); producto aprobado, implementación y revisión jurídica pendientes. Esta actualización solo modifica Markdown.
+Estado de integración en el [checkpoint](../project-checkpoint.md).
+
+Antecedente de consolidación clínica documental del 28 de octubre de 2026: base verificada `main` `021c12e2481a3a2c4f74b65a37e468c28634bc92`. [Evidencia anonimizada](../couple-clinical-evidence.md); producto aprobado, implementación y revisión jurídica pendientes. Esta actualización solo modifica Markdown.
 
 Antecedente documental de ADR-030: main `fcabf5245d889f700804ec6d1b9f48043fd30fc0`, merge de [D2 / #18](https://github.com/japh113/plataformaPsicologia/pull/18). D1/D2 integrados, sin despliegue habitual acreditado; D3 y nuevas vinculaciones pendientes. Este encargo solo formaliza [episodios paralelos y pareja](../parallel-couple-episodes.md) como producto aprobado, con implementación pendiente; no activa capacidades clínicas ni modifica D2.
 
 Base histórica de la auditoría A: `0077f46`, merge #9, el 18 de octubre de 2026; #7 y #8 ya integrados. La actualización de estado posterior a #12 no acredita ejecución de 003–005 en la base habitual ni autorización clínica por episodio.
 
-A documental se integró en #10 (0f2ebba); B en #11 (5e549f5), incluida la deshabilitación global AB-23 y 004; C en #12 (543442e), con contactos seguros y 005. [Guía B](../patient-identity-verification.md), [contrato C](../contact-changes.md) y [evidencia histórica final C](../contact-change-deadline-validation.md). Integración no acredita despliegue; D1/D2 se integraron después en #17/#18; D3 y nueva vinculación siguen pendientes.
+A documental se integró en #10 (0f2ebba); B en #11 (5e549f5), incluida la deshabilitación global AB-23 y 004; C en #12 (543442e), con contactos seguros y 005. [Guía B](../patient-identity-verification.md), [contrato C](../contact-changes.md) y [evidencia histórica final C](../contact-change-deadline-validation.md). D1/D2 se integraron después en #17/#18. El checkpoint recoge la integración posterior de D3 y las vías de vinculación de ensayo.
 
 El diseño completo de 2A conserva propuestas fuera de B. El usuario confirmó para B nombre editable y DOB histórica desconocida sin alta/corrección posterior; también email verificado como requisito para solicitar SMS, con cuotas por cuenta/destino y limitación residual de abuso multicuenta.
 
@@ -318,7 +320,7 @@ Rehabilitar no republica ni reactiva recepción automáticamente: el profesional
 
 ## ADR-028 — Secuencia A/B/C/D y barrera legacy
 
-**Estado: APROBADA la secuencia; A/B/C integrados en #10/#11/#12. D1/006 y D2/007 integrados en #17/#18; D3 pendiente. Reglas: RN-57–58.**
+**Estado: APROBADA la secuencia; A/B/C integrados en #10/#11/#12. D1/006 y D2/007 integrados en #17/#18. D3 integrado en #89 para ensayo ficticio. Reglas: RN-57–58.**
 
 B implementa registro adulto, nombre propio, estados y verificación email/SMS, migración 004 y barrera legacy. El usuario aprobó AB-23: bloquear POST patients y request/invite/respond/accept-code para todas las cuentas, incluidos pendientes antiguos y rechazos. Se conservan los 403 administrativos de #7 y todos los accesos/pendientes existentes sin sync incidental. [Inventario revalidado](../stage2a-legacy-mutations.md).
 
@@ -360,7 +362,7 @@ Solo el psicólogo responsable determina el cumplimiento de objetivos; el pacien
 
 **Sustitución y trazabilidad:** reemplaza solo exclusividad global y obligación de cambio por existir cualquier episodio en ADR-002/006/012/021/022 y RN-02/16/40; precisa alcance de ADR-003/008/014 y RN-03/05/18–21. Cupo inicial RN-37, identidad, verificaciones, historia, derivación y consentimiento conservados. [Tabla detallada y ejemplos](../parallel-couple-episodes.md#trazabilidad-de-reglas-sustituidas-y-conservadas).
 
-**Consecuencia técnica pendiente:** `clinical_episodes_one_current_patient_idx` de 003 impide coexistencia; la fila de un paciente y sus FK no representan pareja. Requiere migración sucesora, participantes explícitos, pertenencia/autoría consistentes, permisos y transición coordinada del fallback legacy; esquema definitivo aún sin aprobar. No modificar 001–007 ni sus hashes. AB-23 y protecciones efectivas continúan hasta transición segura autorizada; no se implementa ni despliega nada en este PR. [Impacto, privacidad, dependencias y preguntas](../parallel-couple-episodes.md).
+**Diagnóstico del corte de aprobación de ADR-030:** `clinical_episodes_one_current_patient_idx` de 003 impide coexistencia; la fila de un paciente y sus FK no representan pareja. Requiere migración sucesora, participantes explícitos, pertenencia/autoría consistentes, permisos y transición coordinada del fallback legacy; esquema definitivo aún sin aprobar. No modificar 001–007 ni sus hashes. AB-23 y protecciones efectivas continúan hasta transición segura autorizada; no se implementa ni despliega nada en este PR. [Impacto, privacidad, dependencias y preguntas](../parallel-couple-episodes.md).
 
 ## ADR-031 — Consolidación clínica 2A y admisión en dos modalidades
 
@@ -437,7 +439,7 @@ La constancia es declaración profesional de realización con fecha servidor; no
 2. **Procedencia técnica verificable v1:** una nota nueva creada mediante el mecanismo restringido nace atómicamente con constancia persistente del contrato privado, episodio, paciente y autor correspondientes. Esta evidencia no prueba identidad humana ni consentimiento. Legacy y notas creadas fuera del mecanismo permanecen desconocidas; sin inscripción retroactiva ni clasificación por DEFAULT.
 3. **Desarrollo incremental:** se autoriza exclusivamente la protección PostgreSQL interna y pruebas ficticias aisladas. Se mantienen prepared, allowed:false, audiencia operativa sin verificar y HTTP/frontend actuales. Resolver de audiencia, lectura positiva, edición privada/finalización/adendas #35, documentos destinados/publicación/revocación y consentimiento requieren incrementos posteriores autorizados.
 
-[Contrato v1, roles, validador diferido, migración 010 y matriz de pruebas](../private-note-origins.md). Implementación en esta rama, sin instalación habitual ni despliegue. La privacidad del original no significa contenido finalizado: bloquear escritores legacy sobre las notas acreditadas no implementa el ciclo de #35 ni congela las notas antiguas. El resto del diseño documental de #51 conserva carácter propuesto.
+[Contrato v1, roles, validador diferido, migración 010 y matriz de pruebas](../private-note-origins.md). Implementación integrada en [#52](https://github.com/japh113/plataformaPsicologia/pull/52), con evidencia de ensayo aislado. La privacidad del original no significa contenido finalizado: bloquear escritores legacy sobre las notas acreditadas no implementa el ciclo de #35 ni congela las notas antiguas. El resto del diseño documental de #51 conserva carácter propuesto.
 
 ## Decisiones aprobadas D-VIN-01 a D-VIN-07 — Vinculación bilateral
 
@@ -482,6 +484,18 @@ La constancia es declaración profesional de realización con fecha servidor; no
 | E. Abuso | Configuración persistente compartida entre réplicas. Valores iniciales de 5 intentos en 10 minutos y 10 en 24 horas por paciente, una solicitud al mismo profesional en 24 horas, 7 días tras rechazo y 50 solicitudes pendientes por profesional. Los terminales conservan el consumo de límites. Un reintento idempotente conserva su operación. Se respetan los bloqueos específicos y las cuotas de invitaciones. |
 
 La incorporación profesional aprobada tras acreditar la versión exacta satisface la habilitación bilateral ordinaria. Suspensión y deshabilitación expresas prevalecen. Para solicitar se requiere adulto autenticado y activo con identidad y ambos contactos vigentes verificados. El acuerdo admite un origen inequívoco de invitación o solicitud. Las condiciones exactas y los actos quedan registrados. La confirmación completa únicamente el acuerdo y deja la admisión pendiente. [Contrato de implementación](../stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo)
+
+## MVP individual y evolución incremental
+
+**APROBADO por el propietario el 2 de diciembre de 2026**, como parte de la consolidación posterior al hito 3.
+
+El primer MVP comprende identidad, autenticación, gestión de cuenta, acreditación profesional, directorio, captación, vinculación bilateral, admisión y consentimiento. La atención incluye primera consulta, continuidad de sesiones, expediente por episodio, notas finales y adendas, objetivos conforme a RN-72, tareas, seguimiento, pausa, reanudación y cierre seguro. Cada entorno autorizado exige sus garantías de seguridad, privacidad y operación.
+
+El tratamiento de pareja se pospone hasta después del MVP individual. ADR-030 y las decisiones aprobadas sobre pareja conservan su validez. La estrategia C de retirada selectiva continúa sujeta a autorización, revisión de consumidores y pruebas.
+
+Se mantiene React, Vite, Express y PostgreSQL. La evolución de arquitectura, rendimiento y experiencia de usuario acompaña los incrementos cuando exista un consumidor real, un problema demostrado o una necesidad concreta. La consolidación general de arquitectura queda fuera del trabajo previo al hito 4. La incorporación de frameworks, dependencias arquitectónicas o infraestructura distribuida requiere una necesidad justificada y su propio alcance.
+
+Se autoriza la consolidación documental y del backlog, el mantenimiento focalizado de dependencias y el diagnóstico de CI antes de la continuidad clínica. La implementación del hito 4 requiere autorización propia. [Secuencia funcional y posteriores al MVP](roadmap.md#planificación-vigente-por-hitos-funcionales)
 
 ## Resolución D1 — Persistencia y división interna
 

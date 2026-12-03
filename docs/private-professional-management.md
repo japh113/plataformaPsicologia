@@ -16,7 +16,7 @@ Integrado en [#87](https://github.com/japh113/plataformaPsicologia/pull/87). La 
 
 La publicación del titular se configura desde el perfil profesional rediseñado de [#29](https://github.com/japh113/plataformaPsicologia/issues/29). La vista previa usa la proyección pública con la sesión del titular y la fotografía se obtiene mediante el lector privado ligado a su versión actual. [Contrato, rutas y demo D3](identity-directory-delivery-plan.md#implementación-d3-y-demo-del-directorio).
 
-[#88](https://github.com/japh113/plataformaPsicologia/issues/88) añade en esta rama una comprobación final de expiración en `GET /api/professional-status/me` después de esperar COMMIT y antes de entregar datos al mecanismo HTTP. Se mantienen las comprobaciones de sesión, el presupuesto de peticiones y la prueba de expiración durante una espera de locks. La [regresión HTTP/PostgreSQL](../backend/test/manual-accreditation.integration.test.js) controla el reloj durante COMMIT y verifica el 401 sin estado ni mensajes protegidos, con control positivo de sesión vigente.
+[#88](https://github.com/japh113/plataformaPsicologia/issues/88) quedó integrado en [#89](https://github.com/japh113/plataformaPsicologia/pull/89) con una comprobación final de expiración en `GET /api/professional-status/me` después de esperar COMMIT y antes de entregar datos al mecanismo HTTP. Se mantienen las comprobaciones de sesión, el presupuesto de peticiones y la prueba de expiración durante una espera de locks. La [regresión HTTP/PostgreSQL](../backend/test/manual-accreditation.integration.test.js) controla el reloj durante COMMIT y verifica el 401 sin estado ni mensajes protegidos, con control positivo de sesión vigente.
 
 ### Demostración ficticia
 
