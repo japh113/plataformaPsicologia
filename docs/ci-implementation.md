@@ -10,10 +10,7 @@ Ubuntu 24.04 alojado por GitHub, Node 24.22.0 para aplicación y suites, Postgre
 
 [run.py](../scripts/ci/run.py) ejecuta los scripts existentes y exige casos TAP ejecutados, sin fallos, omisiones ni cancelaciones. Se conserva inventario de nombres/resultados, sin diagnósticos privados. Frontend ejecuta pruebas, lint y build por separado. PostgreSQL ejecuta guardas Python, episodios y todas las integraciones existentes, incluida la nueva suite SQL/HTTP D1 por test:integration. D1 mantiene B/C y no inventa un recorrido D de navegador. B y C tienen recorridos Chromium desktop/móvil separados, cada uno con DB nueva. Se exigen todos los IDs declarados por cada driver, resultado PASS, capturas enmascaradas y cero errores inesperados. La prueba B de fecha inexistente asigna explícitamente 30 de febrero al control date real mediante fixture DOM y exige que Chromium lo sanee a vacío y bloquee el envío sin HTTP. Evita depender de cómo el teclado segmentado normaliza fechas según locale; el rechazo backend se cubre en integración.
 
-Bilateral 013 forma parte de la regresión SQL/HTTP y de la suite Chromium VIN integrada. Este incremento autoadministrado añade [integración 014](../backend/test/admission.integration.test.js) a `test:integration` y la quinta suite Chromium ADM (ADM01–ADM07), sobre otra demo nueva. El consumidor exige B/C/D2/VIN/ADM completos, runtime del HEAD probado, capturas enmascaradas y cinco reportes de aislamiento/limpieza propios. Inventarios y negativos se actualizan juntos. Se conservan los siete checks, seis artifacts de 14 días y CodeQL JavaScript/Python/Actions. [Alcance y reproducción](stage2a-identity-directory-intake.md#implementación-del-primer-incremento-autoadministrado--014).
-
-Para el recorrido unificado 021, `ci/browser` conserva las cinco suites previas y agrega [CARE01–CARE04](../scripts/care-ui-review.cjs) en un sandbox propio. Los consumidores de evidencia exigen los seis grupos, sus casos, el runtime del mismo HEAD y sus seis comprobaciones de aislamiento y limpieza. Se conservan los siete checks y la retención de 14 días. [Recorrido y demo](stage2a-identity-directory-intake.md#implementación-y-demostración-aislada).
-
+El [inventario versionado](../scripts/ci/browser-cases.json) cubre B, C, D2, VIN, ADM, CARE, ACR, D3 y REQ. Se exige cada grupo completo, casos PASS, ausencia de eventos inesperados, runtime del commit efectivo, capturas enmascaradas y comprobación de aislamiento y limpieza por grupo. La [solicitud pública individual](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo) cuenta con integración HTTP/PostgreSQL y cobertura Chromium REQ01–REQ05.
 
 ## Aislamiento y límites
 
@@ -26,6 +23,21 @@ Timeout de componente 35 minutos, cada comando 90–900 segundos según alcance,
 Artifacts por componente `ci-COMPONENT-RUN-ATTEMPT-SHA`; índice `ci-results-RUN-ATTEMPT-SHA`, todos retenidos **14 días**, según autorización de este encargo. SHA es el commit efectivamente probado (merge sintético en PR); cada reporte registra además HEAD, base, URL e intento. No atribuir las pruebas del merge a otro HEAD.
 
 [common.py](../scripts/ci/common.py) y [evidence.py](../scripts/ci/evidence.py) exportan únicamente JSON estructurado, TAP reconstruido sin diagnósticos y PNG declarados por el driver con inputs y textos de contacto enmascarados, más SHA256SUMS. No suben logs brutos, buzones, cuerpos HTTP, tokens/OTP, candidatos/destinos, `.env`, dumps, storage state, HAR, traces o vídeo. Los logs privados solo existen temporalmente en el runner para diagnóstico; no son artifacts. Los checks de saneamiento incluyen fixtures sensibles rechazados. El índice exige artifacts de los cinco componentes para el mismo run/intento/SHA, hashes correctos y limpieza confirmada en jobs aprobados.
+
+### Diagnóstico de fallos de Chromium
+
+El resumen del job `ci/browser` muestra el grupo y los hallazgos estructurados disponibles. Obtiene el identificador del [catálogo versionado](../scripts/ci/browser-cases.json), la categoría de un conjunto cerrado y el código HTTP inesperado como entero 400–599. El resumen puede mostrar solo el grupo cuando el fallo ocurre en la preparación o falta evidencia válida del escenario. Cuando el reporte puede sellarse, el nombre exacto de `ci-browser-RUN-ATTEMPT-SHA` indica dónde buscar `report.json` en **Artifacts** del run correspondiente. La publicación del archivo depende del paso de upload.
+
+Ejemplo sintético:
+
+- Grupo `CARE`
+- `CARE04` · `timeout`
+- `CARE04` · `unexpected-http` · HTTP 429
+- `report.json` del artifact `ci-browser` del run, intento y SHA probados
+
+El [exportador](../scripts/ci/browser_diagnostics.py) reutiliza los resultados y eventos del sandbox. Solo publica campos permitidos y aplica restricciones de formato antes de escribir Markdown. Cuerpos, cabeceras, query strings, diagnósticos, consola, credenciales, identificadores de personas o episodios, mensajes y contenido clínico quedan fuera. Las capturas enmascaradas siguen en el artifact existente. Un problema de lectura del diagnóstico no convierte el resultado original en éxito ni cambia los requisitos de pruebas, aislamiento o evidencia.
+
+En el diagnóstico, distinguir fallo de producto, fallo de una prueba y problema externo de procesamiento. Verificar por separado checks, base, HEAD y merge efectivo, y el intento de los artifacts. Una auditoría de contenido puede reaprovecharse al comprobar que árbol y alcance son idénticos. La evidencia remota se comprueba para la identidad exigida del PR, con auditoría proporcional y la política asíncrona del [flujo de entrega](project-checkpoint.md#flujo-de-desarrollo-y-actualización).
 
 Encargo posterior a #60: [corrección acotada del extractor de nombres ante ReDoS](ci-inventory-security.md). Conserva el catálogo obligatorio, comparación con TAP y formatos de evidencia; no amplía el inventario a nombres dinámicos ni modifica los siete checks.
 
