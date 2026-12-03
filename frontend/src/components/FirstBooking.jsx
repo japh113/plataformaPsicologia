@@ -13,18 +13,25 @@ const clinicClock = new Intl.DateTimeFormat('sv-SE', {
 const professional = { role: 'psychologist' };
 const empty = [];
 
-function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook, error }) {
+function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook, error, overview }) {
   const today = clinicClock.format(new Date());
   const weekly = useCareRead('/availability/me');
   const exceptions = useCareRead('/availability/me/exceptions');
   const agenda = useCareRead('/appointments');
-  const consultations = useCareRead('/admissions/consultations');
+  const ownConsultations = useCareRead(overview ? null : '/admissions/consultations');
+  const consultations = overview?.consultations ?? ownConsultations;
   const query = date ? '?date=' + encodeURIComponent(date) : '';
   const waitlist = useCareRead(date ? '/appointments/waitlist' + query : null);
-  const reads = [weekly, exceptions, agenda, consultations, waitlist];
+  const localReads = [weekly, exceptions, agenda, waitlist];
+  const reads = [...localReads, consultations];
   const ready = Boolean(date) && reads.every(read => Array.isArray(read.data) && !read.loading && !read.incomplete);
   const readError = reads.some(read => read.error || read.incomplete);
-  const refresh = retain => Promise.all(reads.map(read => read.reload(retain)));
+  const refresh = retain => Promise.all([
+    ...localReads.map(read => read.reload(retain)),
+    overview ? overview.refreshAppointments(!retain) : consultations.reload(retain),
+  ]);
+  const loadConsultations = useEffectEvent(() => { void overview?.refreshAppointments(); });
+  useEffect(() => { loadConsultations(); }, []);
   useVisibleCareRefresh(() => {
     if (!reads.some(read => read.loading)) return refresh(true);
   });

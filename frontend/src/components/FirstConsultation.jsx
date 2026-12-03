@@ -34,7 +34,7 @@ function waitingForPatient(detail, professional) {
   return professional && !detail.consentAccepted && !detail.consentId;
 }
 
-export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion }) {
+export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview }) {
   const [read, setRead] = useState(null);
   const detail = read?.revision === revision && (assignmentVersion === undefined || read?.data.admissionVersion === assignmentVersion)
     ? read?.data : null;
@@ -88,11 +88,12 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
         body: JSON.stringify({ ...payload, confirmed: true }),
       });
       if (current !== generation.current) return;
+      if (['book', 'complete', 'withdraw', 'revoke-admission'].includes(operation)) overview?.invalidateAppointments();
       setConfirmation(null);
       if (contextual && operation === 'activate') setOpenBooking(true);
       if (operation === 'note' || operation === 'withdraw' || operation === 'revoke-admission') setNote('');
       await load(current);
-      if (current === generation.current) await onRefresh?.();
+      if (current === generation.current) await onRefresh?.(operation);
     } catch (failure) {
       if (contextual && operation === 'book' && failure.status === 409 && current === generation.current) {
         setError(failure.message);
@@ -174,7 +175,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
           : !contextual && <p>El profesional puede activar el episodio.</p>)}
       </>}
       {detail.status === 'active' && !detail.appointment && (professional
-        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy}
+        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview}
           onBook={payload => void submit('book', payload)} error={error}
           autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
         : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>

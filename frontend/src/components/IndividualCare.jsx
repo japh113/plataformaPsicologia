@@ -104,7 +104,7 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel }) {
+function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview }) {
   const [admissionRevision, setAdmissionRevision] = useState(0);
   const [consultationState, setConsultationState] = useState(null);
   const [consultationFailed, setConsultationFailed] = useState(false);
@@ -126,6 +126,10 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
     setAdmissionRevision(value => value + 1);
     await onChange();
   }, [onChange]);
+  const restoreAfterWithdrawal = () => {
+    overview?.invalidateAppointments();
+    return restoreState();
+  };
 
   return <div className="space-y-5">
     <div className={journey}>
@@ -137,7 +141,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
             onChange={restoreState} panel="clarification" />}
         {consultation && <ConsultationDetail assignmentId={item.id} professional={professional} onRefresh={onChange}
           revision={admissionRevision} assignmentVersion={item.version} onDetail={onConsultation} onUnavailable={onConsultationError} contextual
-          managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} />}
+          managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview} />}
       </NextStep>
       <JourneyProgress progress={progress} />
     </div>
@@ -159,7 +163,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
             consultation={status} onChange={restoreState} panel="management" />}
           <div ref={setManagementTarget} />
           {!professional && firstConsultationEnabled && <TreatmentWithdrawals revision={admissionRevision + item.version}
-            onWithdraw={restoreState} assignment={item} contextual />}
+            onWithdraw={restoreAfterWithdrawal} assignment={item} contextual />}
           {manageAgreement}
         </CareDisclosure>
       </div>
@@ -167,20 +171,23 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   </div>;
 }
 
-export default function IndividualCare({ agreement, professional, manageAgreement, agreementTerms, initialEpisode, consultationSummaries, onChange: onOverviewChange }) {
+export default function IndividualCare({ agreement, professional, manageAgreement, agreementTerms, initialEpisode, overview }) {
   const admissions = useCareRead(
     professional && agreement.status !== 'completed' ? null : '/admissions/care-context', agreement.id
   );
   const [selection, setSelection] = useState(initialEpisode ?? '');
   const episodeLabel = useId();
   const reload = admissions.reload;
+  const onOverviewChange = overview?.refreshIfStale;
+  const consultationSummaries = overview?.consultations.data;
   const lastRefresh = useRef(0);
   const refreshContext = useCallback(() => {
     lastRefresh.current = Date.now();
     return reload(true);
   }, [reload]);
-  const onChange = useCallback(async () => {
-    await refreshContext();
+  const onChange = useCallback(async operation => {
+    // These writes update consultation detail, not the agreement's admission index.
+    if (!['consent', 'book', 'complete', 'note'].includes(operation)) await refreshContext();
     void onOverviewChange?.();
   }, [refreshContext, onOverviewChange]);
   useVisibleCareRefresh(() => {
@@ -231,7 +238,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
       <JourneyProgress progress={unassignedProgress} />
     </div>}
     {selected?.id ? <Episode key={selected.episodeId} item={selected} professional={professional} onChange={onChange}
-      manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
+      manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} overview={overview} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
       <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
       {manageAgreement && <CareDisclosure label="Gestionar atención" caption="Terminar la vinculación" icon={Settings2}>{manageAgreement}</CareDisclosure>}
     </div>}
