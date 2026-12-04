@@ -603,10 +603,17 @@ async function main() {
     assert.equal(await patient.getByText(/Declaración ficticia CARE04/).count(), 0);
     await selector(patient).selectOption(directedInterview.episodeId);
     await summary(patient, /^Gestionar atención/).click();
+    await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await button(patient, 'Retirar consentimiento de entrevista').click();
     const revoke = patient.getByRole('dialog', { name: 'Retirar consentimiento de entrevista' });
+    const withdrawalReferences = patient.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/admissions/consultations/withdrawals');
     await button(revoke, 'Confirmar').click();
     await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
+    const references = await withdrawalReferences;
+    assert.equal(references.status(), 200);
+    assert.ok((await references.json()).data.some(reference => reference.assignmentId === directedInterview.id));
+    await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await screenshot('14-historial-paciente', patient);
   });
   await scenario('CARE05', async () => {

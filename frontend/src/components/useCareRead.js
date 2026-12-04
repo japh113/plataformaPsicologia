@@ -27,7 +27,9 @@ export function useCareRead(path, agreementId, audience, immediate = true) {
         signal.throwIfAborted();
         return apiRequest(path, options);
       });
-      if (!signal.aborted) setRead({ scope, data: result.data, incomplete: result.incomplete === true, error: '', loading: false, readAt });
+      if (signal.aborted) return;
+      setRead({ scope, data: result.data, incomplete: result.incomplete === true, error: '', loading: false, readAt });
+      return result;
     } catch (failure) {
       if (!signal.aborted) setRead({ scope, data: null, error: failure.message, loading: false, status: failure.status });
     }
