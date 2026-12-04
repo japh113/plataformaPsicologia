@@ -64,7 +64,11 @@ Checks: `ci/docs`, `ci/backend-unit`, `ci/frontend`, `ci/postgres`, `ci/browser`
 
 ## Pendientes por hito
 
-La consolidación posterior al hito 3 abarca documentación, conciliación del backlog, dependencias y diagnóstico de CI. El propietario aprobó el corte inicial del **hito 4.1** y la secuencia del MVP. La rama del hito entrega la migración candidata 025 y el [contrato de agenda individual](stage2a-identity-directory-intake.md#agenda-individual-por-episodio), sujetos a validación del HEAD, auditoría e integración. La **operación clínica real todavía no está autorizada**. La [planificación vigente](product/roadmap.md#planificación-vigente-por-hitos-funcionales) y la [matriz de Issues](product/roadmap.md#matriz-de-issues-abiertos) conservan la prioridad, las dependencias y el alcance por Issue.
+La consolidación posterior al hito 3 abarca documentación, conciliación del backlog, dependencias y diagnóstico de CI. El propietario aprobó el corte inicial del **hito 4.1** y la secuencia del MVP. El [Draft #93](https://github.com/japh113/plataformaPsicologia/pull/93) contiene la migración candidata 025 y el [contrato de agenda individual](stage2a-identity-directory-intake.md#agenda-individual-por-episodio). Sigue sujeto a validación del HEAD, auditoría independiente e integración.
+
+**Valoración funcional favorable del propietario.** La prueba manual de la demo ficticia de continuidad clínica individual fue satisfactoria en el recorrido ensayado. El propietario no identificó defectos funcionales que requieran cambios de implementación en este corte. La ausencia inicial de horarios se explicó por la falta de disponibilidad configurada en la cuenta profesional ficticia utilizada. Esta valoración se limita a la prueba manual del recorrido. La auditoría técnica, la verificación exhaustiva y la preparación para operación real requieren su propia evidencia.
+
+La [dirección UX acordada](product/decisions.md#dirección-ux-del-espacio-de-atención) orienta la transformación de la ficha activa y de los resúmenes en 4.2 y su evolución transversal posterior. El alcance funcional de 4.1 sigue siendo el del Draft #93. El hito 4.2 requiere autorización propia para comenzar. La **operación clínica real todavía no está autorizada**. La [planificación vigente](product/roadmap.md#planificación-vigente-por-hitos-funcionales) y la [matriz de Issues](product/roadmap.md#matriz-de-issues-abiertos) conservan la prioridad, las dependencias y el alcance por Issue.
 
 ## Restricciones críticas
 
