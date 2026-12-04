@@ -72,13 +72,14 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       });
       return { status: response.status, body: await response.json() };
     }
-    function consult(id, assignment, operation, payload) {
+    function consult(id, assignment, operation, payload, sessionToken) {
       if (['book','complete','cancel'].includes(operation)) payload = { operationId: randomUUID(), ...payload };
       const path = '/admissions/consultations/' + assignment.id;
-      return operation ? http(id, path + '/' + operation, { ...payload, confirmed: true }) : http(id, path);
+      return operation ? http(id, path + '/' + operation, { ...payload, confirmed: true },'POST',sessionToken)
+        : http(id,path,undefined,'GET',sessionToken);
     }
-    async function ownStatus(id, assignment) {
-      const result = await consult(id, assignment);
+    async function ownStatus(id, assignment, sessionToken) {
+      const result = await consult(id, assignment, undefined, undefined, sessionToken);
       assert.equal(result.status, 200, JSON.stringify(result.body));
       return result.body.data;
     }
@@ -387,6 +388,8 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal(retained.historicalOnly,true);
       assert.ok(retained.appointments.some(a=>a.id===replay.body.data.appointmentId&&a.status==='cancelled'));
       assert.ok(retained.appointments.some(a=>a.id===pair[0].body.data.appointmentId&&a.status==='cancelled'));
+      assert.equal((await consult(e2.psy,e2)).status,404);
+      assert.ok(!(await http(e2.psy,'/admissions/consultations')).body.data.some(a=>a.id===e2.id));
     });
 
     await t.test('suspended professional cannot operate; patient can cancel only the exact future appointment', async () => {
@@ -403,20 +406,113 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal((await history(e4)).appointments.find(a=>a.id===slot.id).status,'cancelled');
     });
 
-    await t.test('admission revocation identifies an unresolved reservation without cancelling it', async () => {
-      const { appointmentId }=await okBook(e5,date(60),'10:00');
+    await t.test('revoked admission exposes only unresolved future slots to the currently eligible professional', async () => {
+      const firstCompleted=await completed(e5,'12:00');
+      await expectOk(e5.psy,e5,'note',{ appointmentId:firstCompleted,content:'Original ficticio del episodio revocado' });
+      // Follow-ups cannot be booked in the past. Provision two already elapsed
+      // fixtures through the isolated owner and complete only one via HTTP.
+      const { rows:[owner] }=await client.query(`SELECT proowner::regrole::text AS name FROM pg_proc
+        WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
+      await client.query('BEGIN');
+      let elapsed;
+      try {
+        await client.query("SELECT set_config('role',$1,true)",[owner.name]);
+        ({ rows:elapsed }=await client.query(`INSERT INTO public.consultation_appointments
+          (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+          SELECT $1,$2,$3,d,time '12:00','follow_up','America/Los_Angeles',
+            public.consultation_schedule_instant(d,time '12:00')
+          FROM (VALUES ($4::date-2),($4::date-1)) AS fixture(d) RETURNING id,scheduled_date::text`,
+        [e5.episodeId,e5.pac,e5.psy,clock.past]));
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+      elapsed.sort((left,right)=>left.scheduled_date.localeCompare(right.scheduled_date));
+      await expectOk(e5.psy,e5,'complete',{ appointmentId:elapsed[0].id });
+      const cancelled=(await okBook(e5,date(60),'10:00')).appointmentId;
+      await expectOk(e5.pac,e5,'cancel',{ appointmentId:cancelled });
+      const pending=(await okBook(e5,date(61),'10:00')).appointmentId;
+      const anotherPending=(await okBook(e5,date(62),'10:00')).appointmentId;
       const status=await ownStatus(e5.psy,e5);
+      assert.equal(status.note.content,'Original ficticio del episodio revocado');
+      const snapshot=async ()=>(await client.query('SELECT * FROM consultation_appointments ORDER BY id')).rows;
+      const notes=async ()=>(await client.query('SELECT * FROM consultation_notes ORDER BY appointment_id')).rows;
+      const before=await snapshot();
+      const originals=await notes();
       await expectOk(e5.psy,e5,'revoke-admission',{ assignmentVersion:status.admissionVersion });
-      assert.equal((await book(e5,date(61),'10:00')).status,404);
-      const resolution=(await ownStatus(e5.psy,e5)).appointments.find(a=>a.id===appointmentId);
-      assert.deepEqual([resolution.status,resolution.needsResolution,resolution.canComplete],['pending',true,false]);
-      const overview=await http(e5.psy,'/admissions/consultations');
-      assert.equal(overview.body.data.find(a=>a.id===e5.id).appointments.find(a=>a.id===appointmentId).needsResolution,true);
-      assert.equal((await history(e5)).appointments.find(a=>a.id===appointmentId).canCancel,true);
+      assert.deepEqual(await snapshot(),before);
+      const expected={
+        id:e5.id,episodeId:e5.episodeId,admissionVersion:status.admissionVersion+1,status:'withdrawn',resolutionOnly:true,
+        appointments:[pending,anotherPending].map((id,index)=>({
+          id,date:date(61+index),time:'10:00',status:'pending',durationMinutes:60,kind:'follow_up',needsResolution:true,
+        })),
+      };
+      const listRow=async (who,sessionToken)=>{
+        const response=await http(who,'/admissions/consultations',undefined,'GET',sessionToken);
+        assert.equal(response.status,200);
+        return response.body.data.find(a=>a.id===e5.id);
+      };
+      assert.deepEqual(await ownStatus(e5.psy,e5),expected);
+      assert.deepEqual(await listRow(e5.psy),expected);
+      const {rows:digests}=await client.query('SELECT channel,contact_digest FROM contact_verification_state WHERE user_id=$1',
+        [e5.pac]);
+      const credentials=Object.fromEntries(digests.map(({channel,contact_digest})=>[channel,contact_digest]));
+      const summary=(sv=0)=>restricted.query("SELECT public.admission_consultation($1,$2,'summary',$3::jsonb) AS data",[
+        e5.psy,sv,{ id:e5.id,sessionExpiresAt:actor(e5.psy).sessionExpiresAt,emailDigest:credentials.email,phoneDigest:credentials.sms },
+      ]);
+      assert.deepEqual((await summary()).rows[0].data,expected);
+      assert.equal((await book(e5,date(63),'10:00')).status,404);
+      assert.equal((await consult(e5.psy,e5,'cancel',{ appointmentId:pending })).status,404);
+      assert.equal((await consult(e5.psy,e5,'note',{ appointmentId:firstCompleted,content:'Inadmisible' })).status,404);
+      for (const other of ['bp1','bq2','bil-support']) assert.equal((await consult(other,e5)).status,404);
+      assert.equal(await listRow('bp1'),undefined);
+      assert.equal(await listRow('bq2'),undefined);
+
+      const own=await history(e5);
+      assert.equal(Object.hasOwn(own,'note'),false);
+      assert.equal(Object.hasOwn(own,'patientName'),false);
+      assert.deepEqual(own.appointments.map(slot=>[slot.id,slot.status,slot.canCancel]),[
+        [elapsed[0].id,'completed',false],[elapsed[1].id,'pending',false],[firstCompleted,'completed',false],
+        [cancelled,'cancelled',false],[pending,'pending',true],[anotherPending,'pending',true],
+      ]);
+
+      const currentSession=async ()=>{
+        const { rows:[{session_version:sv}] }=await client.query('SELECT session_version FROM users WHERE id=$1',[e5.psy]);
+        return {sv,token:jwt.sign({sub:e5.psy,sv},env.jwtSecret,{expiresIn:'1h'})};
+      };
+      await client.query("UPDATE psychologist_profiles SET approval_status='suspended' WHERE user_id=$1",[e5.psy]);
+      const suspended=await currentSession();
+      const deniedDetail=await consult(e5.psy,e5,undefined,undefined,suspended.token);
+      const deniedList=await http(e5.psy,'/admissions/consultations',undefined,'GET',suspended.token);
+      assert.deepEqual([deniedDetail.status,deniedList.status],[403,403]);
+      assert.ok([deniedDetail,deniedList].every(response=>!Object.hasOwn(response.body,'data')));
+      await assert.rejects(summary(suspended.sv),{message:'admission_missing'});
+      await expectOk(e5.pac,e5,'cancel',{ appointmentId:pending });
+      await client.query("UPDATE psychologist_profiles SET approval_status='active' WHERE user_id=$1",[e5.psy]);
+      const {sv,token}=await currentSession();
+      const professionalDetail=()=>consult(e5.psy,e5,undefined,undefined,token);
+      const professionalList=()=>listRow(e5.psy,token);
+      assert.equal((await consult(e5.psy,e5)).status,401);
+      assert.deepEqual((await ownStatus(e5.psy,e5,token)).appointments,expected.appointments.slice(1));
+      assert.deepEqual((await professionalList()).appointments,expected.appointments.slice(1));
+      await expectOk(e5.pac,e5,'withdraw',{ consentId:status.consentId });
+      assert.equal((await professionalDetail()).status,404);
+      assert.equal(await professionalList(),undefined);
+      await assert.rejects(summary(sv),{message:'admission_missing'});
       const unlink=()=>http(e5.pac,'/bilateral-invitations/'+e5.agreementId+'/unlink',{ ...action(),expectedVersion:1 });
-      const [ended,blocked]=await ordered(unlink,() => book(e5,date(61),'10:00'));
+      const [ended,blocked]=await ordered(unlink,() => consult(e5.psy,e5,'book',{date:date(63),time:'10:00'},token));
       assert.deepEqual([ended.status,blocked.status],[200,404]);
-      assert.equal((await history(e5)).appointments.find(a=>a.id===appointmentId).status,'cancelled');
+      assert.equal((await professionalDetail()).status,404);
+      assert.equal(await professionalList(),undefined);
+      const after=await snapshot();
+      const resolved=[pending,anotherPending];
+      assert.deepEqual(after.filter(row=>!resolved.includes(row.id)),before.filter(row=>!resolved.includes(row.id)));
+      assert.deepEqual(await notes(),originals);
+      const retained=await history(e5);
+      assert.equal(retained.historicalOnly,true);
+      assert.deepEqual(retained.appointments.map(slot=>slot.id),own.appointments.map(slot=>slot.id));
+      assert.ok(retained.appointments.filter(slot=>resolved.includes(slot.id)).every(slot=>slot.status==='cancelled'));
     });
   } finally {
     db.query=original.query;

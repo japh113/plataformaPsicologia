@@ -225,8 +225,11 @@ BEGIN
     SELECT value::uuid AS id FROM jsonb_array_elements_text(ordinary)
     UNION
     SELECT a.id FROM public.admission_assignments a
-      JOIN public.consultation_appointments s ON s.episode_id=a.episode_id
-      WHERE a.psychologist_id=actor AND a.state='revoked' AND s.status='pending' AND s.starts_at>clock_timestamp()
+      JOIN public.clinical_episodes e ON e.id=a.episode_id AND e.status='active'
+      WHERE a.psychologist_id=actor AND a.state='revoked' AND EXISTS (
+        SELECT 1 FROM public.consultation_appointments s
+        WHERE s.episode_id=e.id AND s.status='pending' AND s.starts_at>clock_timestamp()
+      )
     ORDER BY id LIMIT 100
   ) candidates;
   RETURN result;
@@ -287,6 +290,25 @@ BEGIN
     AND participant_one_id=a.patient_id AND psychologist_user_id=a.psychologist_id
     AND participant_two_id IS NULL AND finalized_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'admission_missing'; END IF;
+
+  -- The professional has passed the current identity, eligibility and agreement
+  -- checks above. Revocation only leaves the unresolved future slots visible.
+  IF a.state='revoked' AND NOT actor_is_patient AND op IN ('status','summary') THEN
+    stamp:=clock_timestamp();
+    IF e.status<>'active' THEN RAISE EXCEPTION 'admission_missing'; END IF;
+    SELECT jsonb_agg(jsonb_build_object(
+        'id',s.id,'date',s.scheduled_date,'time',to_char(s.scheduled_time,'HH24:MI'),
+        'status',s.status,'durationMinutes',s.duration_minutes,'kind',s.kind,'needsResolution',true
+      ) ORDER BY s.starts_at,s.id) INTO appointments
+      FROM public.consultation_appointments s
+      WHERE s.episode_id=e.id AND s.status='pending' AND s.starts_at>stamp;
+    IF appointments IS NULL THEN RAISE EXCEPTION 'admission_missing'; END IF;
+    IF (p->>'sessionExpiresAt')::double precision<=extract(epoch FROM clock_timestamp()) THEN
+      RAISE EXCEPTION 'admission_session';
+    END IF;
+    RETURN jsonb_build_object('id',a.id,'episodeId',e.id::text,'admissionVersion',a.version,
+      'status','withdrawn','resolutionOnly',true,'appointments',appointments);
+  END IF;
 
   IF op='care-review' THEN
     RETURN public.admission_care_command(actor,sv,op,p);
@@ -485,7 +507,7 @@ BEGIN
   IF op NOT IN ('status','summary') THEN RETURN coalesce(result,jsonb_build_object('saved',true)); END IF;
 
   stamp:=clock_timestamp();
-  IF live OR (a.state='revoked' AND NOT actor_is_patient) THEN
+  IF live THEN
     SELECT coalesce(jsonb_agg(public.consultation_appointment_projection(s,actor_is_patient,live,stamp)
         ORDER BY s.starts_at,s.id),'[]'::jsonb) INTO appointments
       FROM public.consultation_appointments s WHERE s.episode_id=e.id;

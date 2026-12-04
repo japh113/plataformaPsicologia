@@ -230,7 +230,8 @@ async function consultationCommand(actor, operation, input, id, legacy, professi
     const { rows: [result] } = await client.query(
       // Project only operational fields before returning anything from PostgreSQL.
       professionalList
-        ? `SELECT jsonb_build_object('id', data->'id', 'episodeId', data->'episodeId',
+        ? `SELECT CASE WHEN data->'resolutionOnly' = 'true'::jsonb THEN data ELSE
+          jsonb_build_object('id', data->'id', 'episodeId', data->'episodeId',
             'professionalName', data->'professionalName', 'status', data->'status',
             'admissionVersion', data->'admissionVersion', 'documentVersion', data->'documentVersion',
             'sufficiencyConfirmed', jsonb_typeof(data->'sufficiencyId')='string',
@@ -240,7 +241,7 @@ async function consultationCommand(actor, operation, input, id, legacy, professi
             'appointmentSlot', CASE WHEN jsonb_typeof(data->'appointment')='object' THEN jsonb_build_object(
               'date', data#>'{appointment,date}', 'time', data#>'{appointment,time}', 'status', data#>'{appointment,status}'
             ) ELSE NULL END) || CASE WHEN data ? 'appointments' THEN
-              jsonb_build_object('appointments', data->'appointments', 'patientName', data->'patientName') ELSE '{}'::jsonb END AS data
+              jsonb_build_object('appointments', data->'appointments', 'patientName', data->'patientName') ELSE '{}'::jsonb END END AS data
             FROM public.admission_consultation($1,$2,$3,$4::jsonb) AS data`
         : 'SELECT public.admission_consultation($1,$2,$3,$4::jsonb) AS data',
       [actor.id, actor.sessionVersion, operation, JSON.stringify(data)]

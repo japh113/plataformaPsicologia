@@ -149,7 +149,7 @@ function steps() {
   };
 }
 
-async function conclude(flow, hour, daysAgo) {
+async function conclude(flow, hour, daysAgo, assignmentId) {
   await focus(professional);
   if (current === 'CARE02') await screenshot('04-entrevista-recibida', professional);
   await flow.click(professional, 'Confirmar entrevista para iniciar la atención');
@@ -160,7 +160,11 @@ async function conclude(flow, hour, daysAgo) {
   await flow.click(patient, 'Aceptar tratamiento');
   await patient.getByRole('heading', { name: 'Tratamiento aceptado', exact: true }).waitFor();
   await focus(professional);
+  const activation = assignmentId && professional.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/admissions/consultations/' + assignmentId + '/activate'
+      && response.request().method() === 'POST' && response.status() === 200);
   await flow.click(professional, 'Iniciar tratamiento');
+  const consentId = activation && (await activation).request().postDataJSON().consentId;
   const agenda = professional.getByRole('dialog', { name: 'Agendar primera cita' });
   await agenda.waitFor();
   if (current === 'CARE02') {
@@ -206,6 +210,7 @@ async function conclude(flow, hour, daysAgo) {
     await patient.waitForFunction(() => document.activeElement?.textContent === 'Retirar consentimiento de tratamiento');
     await label(patient, 'Etapas completadas').waitFor();
   }
+  return consentId;
 }
 
 async function timeout(promise, message) {
@@ -570,7 +575,8 @@ async function main() {
     await professional.locator('textarea').first().waitFor();
     for (const field of await professional.locator('textarea').all()) await field.fill('Declaración ficticia CARE04');
     await flow.click(professional, 'Registrar entrevista realizada');
-    await conclude(flow, '11:00', 3);
+    const consentId = await conclude(flow, '11:00', 3, directedInterview.id);
+    assert.ok(typeof consentId === 'string' && consentId.length > 0);
     flow.assertCount(10);
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Declaración ficticia CARE04', { exact: true }).first().waitFor();
@@ -612,7 +618,8 @@ async function main() {
     await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
     const references = await withdrawalReferences;
     assert.equal(references.status(), 200);
-    assert.ok((await references.json()).data.some(reference => reference.assignmentId === directedInterview.id));
+    assert.ok((await references.json()).data.some(reference => reference.assignmentId === directedInterview.id
+      && reference.episodeId === directedInterview.episodeId && reference.consentId === consentId));
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await screenshot('14-historial-paciente', patient);
   });
