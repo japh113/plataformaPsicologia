@@ -78,11 +78,12 @@ class Sandbox:
         if kind in ('D3','REQ'):self.env.update(D3_ENABLED='true')
         if kind in ('ADM','CARE','REQ'):self.env.update(FIRST_CONSULTATION_ENABLED='true',EPISODE_DEMO_PGUSER='consultation_legacy_demo',EPISODE_DEMO_PGPASSWORD='disposable_consultation_legacy',BILATERAL_ENABLED='true',BILATERAL_SECRET='fictitious-bilateral-independent-demo-key-32bytes',ADMISSION_ENABLED='true',ADMISSION_SECRET='fictitious-admission-independent-demo-key-32bytes')
         if kind in ('CARE','REQ'):self.env.update(UNIFIED_CARE_ENABLED='true')
+        if kind=='CARE':self.env.update(CONSULTATION_CONTINUITY_DEMO='true')
         if kind=='VIN':self.env.update(EPISODE_DEMO_PGUSER='consultation_legacy_demo',EPISODE_DEMO_PGPASSWORD='disposable_consultation_legacy',BILATERAL_ENABLED='true',BILATERAL_SECRET='fictitious-bilateral-independent-demo-key-32bytes',D2_ENABLED='true',RESTRICTED_JWT_SECRET='D2-private-demo-fixture-Independent-Key-84930276')
         if kind=='REQ':self.env.update(PUBLIC_CARE_REQUESTS_ENABLED='true',BILATERAL_DATABASE_URL='postgres://bilateral_runtime_demo:disposable_bilateral_roles@db:5432/psicopanel_episode_demo')
         fixture='admission' if kind in ('ADM','CARE') else 'bilateral' if kind=='VIN' else 'professional' if kind=='D2' else 'accreditation' if kind in ('ACR','D3','REQ') else 'identity'
         fixture_flags={'ADM':['FIRST_CONSULTATION_ENABLED'],
-                       'CARE':['FIRST_CONSULTATION_ENABLED','UNIFIED_CARE_ENABLED'],
+                       'CARE':['FIRST_CONSULTATION_ENABLED','UNIFIED_CARE_ENABLED','CONSULTATION_CONTINUITY_DEMO'],
                        'D3':['D2_ENABLED','MANUAL_ACCREDITATION_ENABLED','D3_ENABLED','RESTRICTED_JWT_SECRET'],
                        'REQ':['D2_ENABLED','MANUAL_ACCREDITATION_ENABLED','D3_ENABLED','RESTRICTED_JWT_SECRET',
                               'UNIFIED_CARE_ENABLED','ADMISSION_ENABLED','PUBLIC_CARE_REQUESTS_ENABLED','BILATERAL_ENABLED','BILATERAL_SECRET','BILATERAL_DATABASE_URL']}

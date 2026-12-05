@@ -179,6 +179,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const episodeLabel = useId();
   const reload = admissions.reload;
   const onOverviewChange = overview?.refreshIfStale;
+  const refreshAppointments = overview?.refreshAppointments;
   const consultationSummaries = overview?.consultations.data;
   const lastRefresh = useRef(0);
   const refreshContext = useCallback(() => {
@@ -187,9 +188,13 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   }, [reload]);
   const onChange = useCallback(async operation => {
     // These writes update consultation detail, not the agreement's admission index.
-    if (!['consent', 'book', 'complete', 'note'].includes(operation)) await refreshContext();
-    void onOverviewChange?.();
-  }, [refreshContext, onOverviewChange]);
+    if (!['consent', 'book', 'complete', 'cancel', 'note'].includes(operation)) await refreshContext();
+    if (['book', 'complete', 'cancel', 'withdraw', 'revoke-admission'].includes(operation)) {
+      void refreshAppointments?.();
+    } else {
+      void onOverviewChange?.();
+    }
+  }, [refreshContext, onOverviewChange, refreshAppointments]);
   useVisibleCareRefresh(() => {
     if (!admissions.loading && Date.now() - lastRefresh.current >= contextRefreshGapMs) return refreshContext();
   });

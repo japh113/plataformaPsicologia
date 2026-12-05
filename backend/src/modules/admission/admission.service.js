@@ -23,14 +23,19 @@ export async function transaction(operation){
   if(!pool){pool=new pg.Pool({connectionString:process.env.ADMISSION_DATABASE_URL,max:4,connectionTimeoutMillis:5000,application_name:'psicopanel-admission-isolated'});pool.on('error',()=>{});}
   for(let attempt=0;attempt<3;attempt++){
     const client=await pool.connect();let uncertain=true;
+    let committing=false;
     try{
       await client.query('BEGIN');uncertain=false;
       await client.query("SET LOCAL statement_timeout='5s'");
       await verifyAdmissionContract(client,config.role,{runtime:true});
-      const result=await operation(client);uncertain=true;await client.query('COMMIT');uncertain=false;return result;
+      const result=await operation(client);uncertain=true;committing=true;
+      await client.query('COMMIT');uncertain=false;return result;
     }catch(error){
       if(!uncertain)try{await client.query('ROLLBACK');}catch{uncertain=true;}
       if(!uncertain&&['40P01','40001'].includes(error.code)&&attempt<2)continue;
+      if(committing && (!error.severity || error.severity === 'FATAL' || error.code?.startsWith('08'))) {
+        error.outcomeUncertain=true;
+      }
       throw error;
     }finally{client.release(uncertain);}
   }
@@ -97,13 +102,15 @@ const consultationFields = {
   activate: ['consentId'],
   book: ['date', 'time'],
   complete: ['appointmentId'],
+  cancel: ['appointmentId', 'operationId'],
   note: ['appointmentId', 'content'],
 };
 
 function validateConsultation(operation, input) {
   const fields = Object.hasOwn(consultationFields, operation) && consultationFields[operation];
   const read = ['status', 'interview'].includes(operation);
-  const keys = fields && (read ? fields : ['confirmed', ...fields]);
+  const operationId = ['book', 'complete'].includes(operation) && input && Object.hasOwn(input, 'operationId');
+  const keys = fields && (read ? fields : ['confirmed', ...fields, ...(operationId ? ['operationId'] : [])]);
   if (!keys || typeof input !== 'object' || !input || Array.isArray(input)
     || Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))
     || (!read && input.confirmed !== true)) throw fail('Entrada no válida.');
@@ -116,7 +123,7 @@ function validateConsultation(operation, input) {
     if (keys.includes(key) && !uuid(input[key])) throw fail('Entrada no válida.');
   }
   if (['sufficiency','care-review'].includes(operation) && input.criteriaVersion !== 'fictional-sufficiency-v1') throw fail('Versión no válida.');
-  if (operation === 'consent' && (input.consentVersion !== 'fictional-first-consultation-v1'
+  if (operation === 'consent' && (!['fictional-first-consultation-v1', 'fictional-continuing-treatment-v1'].includes(input.consentVersion)
     || typeof input.consentHash !== 'string' || !/^[a-f0-9]{64}$/.test(input.consentHash))) throw fail('Consentimiento no válido.');
   if (operation === 'book') {
     const date = typeof input.date === 'string' && /^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.date)
@@ -134,6 +141,7 @@ export async function consultation(actor, operation, input = {}, id) {
   if (process.env.FIRST_CONSULTATION_ENABLED !== 'true') throw fail('Primera consulta deshabilitada.', 404);
   configuration();
   if (!Number.isFinite(actor?.sessionExpiresAt)) throw fail('Sesión no válida.', 401);
+  if (!['patient','psychologist'].includes(actor.role)) throw fail('Recurso no disponible.', 404);
   if (operation === 'withdrawals' && actor.role !== 'patient') throw fail('Recurso no disponible.', 404);
   const clinicalDatabase = new URL(process.env.ADMISSION_DATABASE_URL);
   const { rows: [legacy] } = await db.query(agendaDestination + `, EXISTS (
@@ -161,10 +169,17 @@ export async function consultation(actor, operation, input = {}, id) {
   }
 
   if (operation === 'list') {
-    const ids = await transaction(async client => {
+    const { ids, history } = await transaction(async client => {
       await ensureConsultationDestination(client, legacy);
-      return (await client.query('SELECT public.admission_candidates($1,$2,$3) AS data',
-        [actor.id, actor.sessionVersion, actor.sessionExpiresAt])).rows[0].data;
+      const params = [actor.id, actor.sessionVersion, actor.sessionExpiresAt];
+      const { rows: [{ continuity }] } = await client.query(`SELECT
+        to_regprocedure('public.admission_appointment_history(text,integer,double precision)') IS NOT NULL AS continuity`);
+      const candidates = continuity ? 'admission_consultation_candidates' : 'admission_candidates';
+      const { rows: [{ data: ids }] } = await client.query(`SELECT public.${candidates}($1,$2,$3) AS data`, params);
+      const history = actor.role === 'patient' && continuity
+        ? (await client.query('SELECT public.admission_appointment_history($1,$2,$3) AS data', params)).rows[0].data
+        : [];
+      return { ids, history };
     });
     const rows = [];
     for (const candidate of ids) {
@@ -174,6 +189,13 @@ export async function consultation(actor, operation, input = {}, id) {
       } catch (error) {
         if (error.message !== 'admission_missing') throw error;
       }
+    }
+    // Live status is revalidated separately. Historical rows carry only the
+    // booking projection and cannot make an unavailable attention actionable.
+    for (const item of history) {
+      const live = rows.find(row => row.id === item.id && row.episodeId === item.episodeId);
+      if (!live) rows.push({ ...item, historicalOnly: true });
+      else if (live.status !== 'active') live.appointments = item.appointments;
     }
     if (ids.length === admissionCandidateLimit) Object.defineProperty(rows, 'incomplete', { value: true });
     return rows;
@@ -195,7 +217,7 @@ async function consultationCommand(actor, operation, input, id, legacy, professi
   if (operation === 'care-review') data.fingerprint = fingerprint({ operation, input, id }, configuration().key);
   return transaction(async client => {
     await ensureConsultationDestination(client, legacy);
-    const contextOperation = operation === 'withdraw' ? 'detail' : 'consultation';
+    const contextOperation = ['withdraw', 'cancel'].includes(operation) ? 'detail' : 'consultation';
     const { rows: [context] } = await client.query(
       'SELECT public.admission_context($1,$2,$3,$4::jsonb) AS data',
       [actor.id, actor.sessionVersion, contextOperation, JSON.stringify(data)]
@@ -208,7 +230,8 @@ async function consultationCommand(actor, operation, input, id, legacy, professi
     const { rows: [result] } = await client.query(
       // Project only operational fields before returning anything from PostgreSQL.
       professionalList
-        ? `SELECT jsonb_build_object('id', data->'id', 'episodeId', data->'episodeId',
+        ? `SELECT CASE WHEN data->'resolutionOnly' = 'true'::jsonb THEN data ELSE
+          jsonb_build_object('id', data->'id', 'episodeId', data->'episodeId',
             'professionalName', data->'professionalName', 'status', data->'status',
             'admissionVersion', data->'admissionVersion', 'documentVersion', data->'documentVersion',
             'sufficiencyConfirmed', jsonb_typeof(data->'sufficiencyId')='string',
@@ -217,7 +240,8 @@ async function consultationCommand(actor, operation, input, id, legacy, professi
             'hasAppointment', jsonb_typeof(data->'appointment')='object',
             'appointmentSlot', CASE WHEN jsonb_typeof(data->'appointment')='object' THEN jsonb_build_object(
               'date', data#>'{appointment,date}', 'time', data#>'{appointment,time}', 'status', data#>'{appointment,status}'
-            ) ELSE NULL END) AS data
+            ) ELSE NULL END) || CASE WHEN data ? 'appointments' THEN
+              jsonb_build_object('appointments', data->'appointments', 'patientName', data->'patientName') ELSE '{}'::jsonb END END AS data
             FROM public.admission_consultation($1,$2,$3,$4::jsonb) AS data`
         : 'SELECT public.admission_consultation($1,$2,$3,$4::jsonb) AS data',
       [actor.id, actor.sessionVersion, operation, JSON.stringify(data)]

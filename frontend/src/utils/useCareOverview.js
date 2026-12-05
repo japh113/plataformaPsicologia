@@ -4,58 +4,86 @@ import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { agreementCare, firstConsultationEnabled } from '../components/individualCareState';
 
 const overviewRefreshGapMs = 9000;
+const isComplete = read => Array.isArray(read?.data) && !read.incomplete;
+const isConfirmedEmpty = read => !read?.loading && !read?.error && isComplete(read) && read.data.length === 0;
 
 export function useCareOverview(scope, professional) {
-  const links = useCareRead(scope ? '/bilateral-invitations/' + (professional ? 'linked-patients' : 'agreements') : null, null, scope, false);
-  const admissions = useCareRead(scope ? '/admissions' : null, null, scope, false);
-  const consultations = useCareRead(scope && firstConsultationEnabled ? '/admissions/consultations' : null, null, scope, false);
+  const readScope = scope ? JSON.stringify([scope, professional]) : null;
+  const links = useCareRead(scope ? '/bilateral-invitations/' + (professional ? 'linked-patients' : 'agreements') : null, null, readScope, false);
+  const admissions = useCareRead(scope ? '/admissions' : null, null, readScope, false);
+  const consultations = useCareRead(scope && firstConsultationEnabled ? '/admissions/consultations' : null, null, readScope, false);
   const { reload: reloadLinks } = links;
   const { reload: reloadAdmissions } = admissions;
   const { reload: reloadConsultations } = consultations;
-  const flight = useRef(null);
-  const lastReadAt = useRef(0);
-  const appointmentsChangedAt = useRef(null);
-  const reload = useCallback(async (retain = false, refreshAfter = false, appointmentsOnly = false, notBefore = null) => {
-    if (!scope) return;
-    const pending = flight.current;
-    if (pending?.scope === scope) {
-      if (!refreshAfter || (notBefore !== null && pending.startedAt > notBefore)) return pending.promise;
+  const lifetime = useRef(null);
+  const reload = useCallback(async (retain = false, refreshAfter = false, {
+    kind = 'full', notBefore = null,
+  } = {}) => {
+    const owner = lifetime.current;
+    if (!owner || owner.scope !== readScope) return;
+    const initialFlight = owner.flight;
+    while (owner.flight) {
+      const pending = owner.flight;
+      const covers = pending.kind === 'full' || pending.kind === kind;
+      const fresh = notBefore !== null ? pending.startedAt > notBefore : !refreshAfter || pending !== initialFlight;
+      if (covers && fresh) return pending.promise;
       await pending.promise;
-      if (flight.current) return flight.current.scope === scope ? flight.current.promise : undefined;
+      if (lifetime.current !== owner) return;
     }
-    if (!appointmentsOnly) lastReadAt.current = Date.now();
-    const request = { scope, startedAt: performance.now(), promise: null };
-    flight.current = request;
+    const request = { kind, startedAt: performance.now(), promise: null };
+    owner.flight = request;
     request.promise = (async () => {
       // Both admission lists share a server work budget. Request them in
       // sequence so an overview does not consume both slots by itself.
-      if (!appointmentsOnly) {
-        await reloadLinks(retain);
-        await reloadAdmissions(retain);
+      let completeOverview = false;
+      if (kind !== 'appointments') {
+        const freshLinks = await reloadLinks(retain);
+        if (lifetime.current !== owner) return;
+        if (kind === 'inbox' && isConfirmedEmpty(freshLinks)) return;
+        request.kind = 'full';
+        owner.fullReadAt = null;
+        const freshAdmissions = await reloadAdmissions(retain);
+        if (lifetime.current !== owner) return;
+        completeOverview = isComplete(freshLinks) && isComplete(freshAdmissions);
       }
-      await reloadConsultations(retain);
+      const freshConsultations = await reloadConsultations(retain);
+      if (lifetime.current !== owner) return;
+      if (firstConsultationEnabled && !isComplete(freshConsultations)) owner.fullReadAt = null;
+      else if (completeOverview) owner.fullReadAt = request.startedAt;
     })().finally(() => {
-      if (flight.current === request) flight.current = null;
+      owner.flight = null;
     });
     return request.promise;
-  }, [reloadLinks, reloadAdmissions, reloadConsultations, scope]);
+  }, [reloadLinks, reloadAdmissions, reloadConsultations, readScope]);
   useEffect(() => {
-    if (scope) queueMicrotask(() => void reload());
-  }, [scope, reload]);
+    if (!readScope) return;
+    const owner = { scope: readScope, flight: null, fullReadAt: null, appointmentsChangedAt: null };
+    lifetime.current = owner;
+    queueMicrotask(() => { if (lifetime.current === owner) void reload(); });
+    return () => { lifetime.current = null; };
+  }, [readScope, reload]);
   const refreshIfStale = useCallback(() => {
-    if (Date.now() - lastReadAt.current >= overviewRefreshGapMs) return reload(true);
+    const readAt = lifetime.current?.fullReadAt;
+    if (readAt == null || performance.now() - readAt >= overviewRefreshGapMs) return reload(true);
   }, [reload]);
+  const refreshPatientOverview = () => reload(false, true, {
+    // An invitation refresh still checks for new or historical agreements.
+    // Check both clinical lists if either has data or an unconfirmed result.
+    kind: !professional && isConfirmedEmpty(links) && isConfirmedEmpty(admissions) && isConfirmedEmpty(consultations)
+      ? 'inbox' : 'full',
+  });
   const invalidateAppointments = useCallback(() => {
-    appointmentsChangedAt.current = { scope, at: performance.now() };
-  }, [scope]);
+    const owner = lifetime.current;
+    if (owner?.scope === readScope) owner.appointmentsChangedAt = performance.now();
+  }, [readScope]);
   const refreshAppointments = useCallback((force = false) => {
-    const changed = appointmentsChangedAt.current;
+    const changed = lifetime.current?.appointmentsChangedAt;
     // A read started before a write cannot satisfy the post-write refresh.
-    const staleWrite = changed && changed.scope === scope && !(consultations.readAt > changed.at);
+    const staleWrite = changed != null && !(consultations.readAt > changed);
     if (!force && !staleWrite && !consultations.incomplete && Array.isArray(consultations.data)
       && performance.now() - consultations.readAt < overviewRefreshGapMs) return;
-    return reload(true, Boolean(staleWrite), true, staleWrite ? changed.at : null);
-  }, [consultations.readAt, consultations.incomplete, consultations.data, reload, scope]);
+    return reload(true, false, { kind: 'appointments', notBefore: staleWrite ? changed : null });
+  }, [consultations.readAt, consultations.incomplete, consultations.data, reload]);
   useVisibleCareRefresh(refreshIfStale, Boolean(scope), 12000);
 
   const incomplete = Boolean(admissions.incomplete || consultations.incomplete);
@@ -65,5 +93,6 @@ export function useCareOverview(scope, professional) {
   const audience = professional ? 'professional' : 'patient';
   const count = agreements?.reduce((total, link) => total
     + (forAgreement(professional ? link.agreementId : link.id)?.filter(stage => stage.owner === audience).length ?? 0), 0) ?? 0;
-  return { links, admissions, consultations, forAgreement, reload, refreshIfStale, refreshAppointments, invalidateAppointments, count, incomplete };
+  return { links, admissions, consultations, forAgreement, reload, refreshIfStale, refreshPatientOverview,
+    refreshAppointments, invalidateAppointments, count, incomplete };
 }

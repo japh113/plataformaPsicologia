@@ -52,9 +52,11 @@ La elegibilidad adulta del registro B usa exclusivamente la referencia civil Ame
 
 La política de día clínico aún usa America/Los_Angeles en partes de aplicación/001; etapa 2E sigue pendiente. No cambiar zona ni interpretar histórico por efecto de esta documentación.
 
+En el candidato 4.1, 025 evoluciona `consultation_appointments` con citas repetibles, referencia temporal y cancelaciones conservadas. Las mutaciones legacy de turnos y disponibilidad toman la guarda compartida antes de validar y leen con la misma conexión. El calendario combina ambos orígenes y cada uno conserva sus permisos. [Contrato de agenda individual](stage2a-identity-directory-intake.md#agenda-individual-por-episodio)
+
 ## SQL integrado y fundamentos no activados
 
-[Schema](../backend/sql/schema.sql) es baseline legacy con transformaciones; [seed](../backend/sql/seed.sql) contiene demo y cambios de filas. No son upgrades seguros de bases existentes. Inicialización local Docker nueva ejecuta schema+seed y luego 001/002; db:schema agrega 001/002. [initialize-production.js](../backend/scripts/initialize-production.js) exige base vacía, sin seed, e instala schema/001/002. **Ninguno instala 003–024 automáticamente.**
+[Schema](../backend/sql/schema.sql) es baseline legacy con transformaciones; [seed](../backend/sql/seed.sql) contiene demo y cambios de filas. No son upgrades seguros de bases existentes. Inicialización local Docker nueva ejecuta schema+seed y luego 001/002; db:schema agrega 001/002. [initialize-production.js](../backend/scripts/initialize-production.js) exige base vacía, sin seed, e instala schema/001/002. **Ninguno instala 003–025 automáticamente.**
 
 | Migración integrada | Garantía implementada en SQL | Límite |
 | --- | --- | --- |
@@ -71,7 +73,7 @@ La política de día clínico aún usa America/Los_Angeles en partes de aplicaci
 
 Los contratos de [reconocimiento 011](private-note-origin-resolver.md), [admisión bcrypt 012](contact-bcrypt-admission-design.md), [vinculación y admisión 013–017](stage2a-identity-directory-intake.md#invitaciones-bilaterales-seguras--contrato-del-primer-incremento), [primera consulta 018/019](stage2a-identity-directory-intake.md#primera-consulta-individual-ficticia-por-episodio), [recorrido 020–022](stage2a-identity-directory-intake.md#diseño-propuesto-del-recorrido-unificado-de-atención), [acreditación 023](private-professional-management.md#acreditación-manual-e-incorporación-restringida) y [solicitudes 024](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo) describen los límites de las sucesoras.
 
-[Runner](../backend/scripts/episode-migration.js) y [CLI](../backend/scripts/migrate.js) reconocen el historial 001–024 y admiten destinos explícitos 003–024; conservan destino, checksums históricos, ledger, lock, transacción y huella de la última versión. No admiten downgrade ni adopción de estructuras no registradas. La vista D1 se verifica también sobre 007 con requisito TEMP. Procedimiento histórico en [fundamentos 003](clinical-episodes-foundation.md); [contrato D2](private-professional-management.md).
+[Runner](../backend/scripts/episode-migration.js) y [CLI](../backend/scripts/migrate.js) reconocen el historial 001–025 y admiten destinos explícitos 003–025; conservan destino, checksums históricos, ledger, lock, transacción y huella de la última versión. No admiten downgrade ni adopción de estructuras no registradas. La vista D1 se verifica también sobre 007 con requisito TEMP. Procedimiento histórico en [fundamentos 003](clinical-episodes-foundation.md); [contrato D2](private-professional-management.md).
 
 ## Persistencia D1 integrada y gestión privada D2
 

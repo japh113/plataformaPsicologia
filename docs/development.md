@@ -174,3 +174,13 @@ Solo en destino nuevo autorizado: `bash scripts/clinical-episodes.sh admission-d
 ## Ensayo de entrevista dirigida 017
 
 Solo destinos nuevos ficticios autorizados. `bash scripts/clinical-episodes.sh test` incluye SQL/HTTP de ambas modalidades, permisos/privacidad, resolución aceptada/rechazada y carreras; frontend test/lint/build. `bash scripts/clinical-episodes.sh admission-demo` instala 017 antes de fixtures y permite seleccionar «Dirigida por el profesional» en Admisiones. Desde el mismo acuerdo preparar otro episodio y asignación: PAC acepta `fictional-directed-v1`; PSI declara realización, incorpora declaraciones, valora privadamente y valida expresamente; PAC consulta y solicita rectificación. No hay datos clínicos reales, agenda ni activación. Chromium ADM01–ADM20 conserva autoadministrada/016 y añade el recorrido dirigido. El harness requiere otro proyecto nuevo propio para la demo, sin reutilizar el clúster usado por integración. [Contrato](stage2a-identity-directory-intake.md#entrevista-individual-dirigida-ficticia--017) y [evidencia vigente](project-checkpoint.md).
+
+## Continuidad individual de agenda
+
+Para un destino nuevo ficticio autorizado, iniciar la demo de admisión con la agenda sucesora. El wrapper conserva su proyecto UUID, base tmpfs y red privada. La ficha de `bp4` y `bq5` parte de entrevista validada y permite aceptar tratamiento, iniciar, completar la primera cita y reservar las posteriores.
+
+```bash
+FIRST_CONSULTATION_ENABLED=true CONSULTATION_CONTINUITY_DEMO=true bash scripts/clinical-episodes.sh admission-demo
+```
+
+La [suite HTTP/PostgreSQL](../backend/test/episode-agenda.integration.test.js) se ejecuta en la matriz existente de integración. Chromium CARE usa la misma sucesora y amplía la regresión con CARE05 en escritorio y móvil. [Contrato de agenda](stage2a-identity-directory-intake.md#agenda-individual-por-episodio)

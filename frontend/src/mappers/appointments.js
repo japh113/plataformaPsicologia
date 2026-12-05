@@ -203,7 +203,7 @@ export const isAppointmentOverdue = (appointment, now = new Date()) => {
 };
 
 export const getAppointmentDisplayStatus = (appointment, now = new Date()) => (
-  isAppointmentOverdue(appointment, now) ? 'por cerrar' : appointment.estado
+  !appointment.episodeAppointment && isAppointmentOverdue(appointment, now) ? 'por cerrar' : appointment.estado
 );
 
 export const mapBackendWaitlistToUiWaitlistEntry = (entry) => ({
@@ -226,17 +226,27 @@ export const firstAppointmentStatus = slot => ({
 export function getFirstCalendarAppointments(consultations, assignments) {
   if (!Array.isArray(consultations)) return [];
   return consultations.flatMap(consultation => {
-    const slot = consultation.appointmentSlot ?? consultation.appointment;
-    if (!slot || !consultation.id || !consultation.episodeId || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(slot.date)
-      || !/^([01][0-9]|2[0-3]):00$/.test(slot.time) || !Object.hasOwn(backendToUiStatusMap, slot.status)) return [];
+    const slots = Array.isArray(consultation.appointments)
+      ? consultation.appointments : [consultation.appointmentSlot ?? consultation.appointment];
     const admission = assignments?.find(item => item.id === consultation.id && item.episodeId === consultation.episodeId
       && (consultation.admissionVersion == null || item.version === consultation.admissionVersion));
-    return [{
-      id: 'episode:' + consultation.id,
-      assignmentId: consultation.id, episodeId: consultation.episodeId, agreementId: admission?.agreementId,
-      professionalName: consultation.professionalName, source: 'episode',
-      fecha: slot.date, hora24: slot.time, hora: toDisplayHour(slot.time),
-      estado: backendToUiStatusMap[slot.status], statusLabel: firstAppointmentStatus(slot),
-    }];
+    return slots.flatMap(slot => {
+      if (!slot || !consultation.id || !consultation.episodeId || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(slot.date)
+        || !/^([01][0-9]|2[0-3]):00$/.test(slot.time) || !Object.hasOwn(backendToUiStatusMap, slot.status)
+        || (Array.isArray(consultation.appointments) && !slot.id)) return [];
+      return [{
+        id: slot.id ?? 'episode:' + consultation.id,
+        assignmentId: consultation.id, episodeId: consultation.episodeId,
+        agreementId: consultation.historicalOnly ? undefined : admission?.agreementId,
+        professionalName: consultation.professionalName, patientName: consultation.patientName, source: 'episode',
+        fecha: slot.date, hora24: slot.time, hora: toDisplayHour(slot.time),
+        estado: backendToUiStatusMap[slot.status], statusLabel: firstAppointmentStatus(slot),
+        ...(slot.kind ? { episodeAppointment: {
+          id: slot.id, date: slot.date, time: slot.time, status: slot.status, upcoming: slot.upcoming === true,
+          canCancel: slot.canCancel === true, canComplete: slot.canComplete === true, needsResolution: slot.needsResolution === true,
+        }, title: slot.kind === 'follow_up' ? 'Cita de seguimiento' : 'Primera cita',
+          historicalOnly: consultation.historicalOnly || consultation.status === 'withdrawn' } : {}),
+      }];
+    });
   });
 }

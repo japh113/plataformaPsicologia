@@ -458,10 +458,11 @@ function Invitations({
     setAttempt(value => value + 1);
   }
 
-  function refresh() {
+  function refresh(refreshPatientInbox = false) {
     refreshLists();
     receivedInvitations?.refresh();
-    if (overview) void overview.reload(false, true);
+    if (refreshPatientInbox) void overview?.refreshPatientOverview();
+    else if (overview) void overview.reload(false, true);
     void linked.reload();
     void careContext.reload();
     void sent.reload();
@@ -507,6 +508,7 @@ function Invitations({
         receivedInvitations.afterAction();
         setNotice('Acción registrada.');
       } else {
+        if (verb === 'unlink') overview?.invalidateAppointments();
         setNotice(verb === 'resend' ? 'Solicitud de reenvío registrada. El acuse no confirma que se haya emitido o entregado una invitación.' : 'Acción registrada.');
         refresh();
         return;
@@ -559,7 +561,7 @@ function Invitations({
     <div><p className="font-bold">Solicitud registrada</p><p>{neutralReceipt}</p></div>
   </div>;
   const actionNotice = notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-emerald-950">{notice}</p>;
-  const refreshButton = label => <button type="button" className={secondary} disabled={action.busy} onClick={refresh}>
+  const refreshButton = label => <button type="button" className={secondary} disabled={action.busy} onClick={() => refresh(patientOverview)}>
     <RefreshCw size={17} aria-hidden="true" /> {label}
   </button>;
 

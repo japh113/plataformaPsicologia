@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
+import { EpisodeAppointmentActions } from '../components/EpisodeAppointmentActions';
 import { Calendar, CalendarPlus, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Repeat2, Save, Trash2, Users, X } from 'lucide-react';
 import {
   addDaysToDateString,
@@ -144,7 +145,7 @@ const getAppointmentsEmptyStateCopy = ({
 };
 
 export default function AppointmentsScreen({
-  viewContext, booking, firstAppointments, firstAppointmentsUnknown, firstAppointmentsError, onOpenFirstAppointment, legacyCalendarUnknown, legacyCalendarError, onRetryLegacyCalendar,
+  viewContext, booking, firstAppointments, firstAppointmentsUnknown, firstAppointmentsError, onOpenFirstAppointment, onOpenCareDirectory, onEpisodeAppointmentChange, legacyCalendarUnknown, legacyCalendarError, onRetryLegacyCalendar,
   currentUser, patients = [], appointments, waitlistEntries = [], availability, availabilityDraft, availabilityExceptions, todayDate, onOpenPatient, onOpenAppointmentSession, onCreateAppointment, onUpdateAppointment, onCancelFutureRecurringAppointments, onCreateAppointmentWaitlist, onDeleteAppointmentWaitlist, onReorderAppointmentWaitlist, onUpdateAvailability, onChangeAvailabilityDraft, onUpsertAvailabilityException, onCreateAvailabilityExceptionRange, onUpdateAvailabilityExceptionRange, onDeleteAvailabilityExceptionRange, onDeleteAvailabilityException,
   isSavingAppointment = false, processingAppointmentId = null, appointmentActionError = '', onDismissAppointmentError, isSavingWaitlist = false, processingWaitlistId = null, waitlistActionError = '', onDismissWaitlistError, isSavingAvailability = false, availabilityActionError = '', onDismissAvailabilityError, isSavingAvailabilityException = false, availabilityExceptionActionError = '', onDismissAvailabilityExceptionError,
 }) {
@@ -203,6 +204,11 @@ export default function AppointmentsScreen({
       return true;
     }
 
+    if (appointment.episodeAppointment) {
+      if (patientTimelineFilter === 'proximas') return appointment.episodeAppointment.upcoming;
+      if (patientTimelineFilter === 'historial') return !appointment.episodeAppointment.upcoming;
+      if (patientTimelineFilter === 'cambios') return appointment.estado === 'cancelada';
+    }
     const appointmentDateTime = getAppointmentDateTime(appointment);
 
     if (patientTimelineFilter === 'proximas') {
@@ -425,11 +431,13 @@ export default function AppointmentsScreen({
   }, [waitlistEntries]);
   const patientTimelineSummary = useMemo(() => {
     const upcoming = displayAppointments.filter((appointment) => {
+      if (appointment.episodeAppointment) return appointment.episodeAppointment.upcoming;
       const appointmentDateTime = getAppointmentDateTime(appointment);
       return appointmentDateTime >= new Date() && !['cancelada', 'no asistio'].includes(appointment.estado);
     }).length;
 
     const history = displayAppointments.filter((appointment) => {
+      if (appointment.episodeAppointment) return !appointment.episodeAppointment.upcoming;
       const appointmentDateTime = getAppointmentDateTime(appointment);
       return appointmentDateTime < new Date() || ['completada', 'cancelada', 'no asistio'].includes(appointment.estado);
     }).length;
@@ -1086,7 +1094,7 @@ export default function AppointmentsScreen({
                         const showSessionIndicator = !booking && appointment.source !== 'episode' && (isPsychologist ? sessionState !== 'none' : sessionState === 'registered');
                         return (
                           <div key={(appointment.source ?? 'legacy') + ':' + appointment.id} className={`flex min-w-0 items-center justify-between gap-2 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold leading-none ${getMiniAppointmentChip(displayStatus)} ${group.length > 1 ? 'max-w-[48%] flex-1' : ''}`}>
-                            <p className="truncate">{appointment.hora}{appointment.source === 'episode' && ' · Primera cita'}</p>
+                            <p className="truncate">{appointment.hora}{appointment.source === 'episode' && ' · ' + (appointment.title || 'Primera cita')}</p>
                             <div className="flex items-center gap-1.5">
                               {appointment.recurrenciaGrupoId && (
                                 <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/70 text-slate-500" title="Cita recurrente">
@@ -1142,7 +1150,7 @@ export default function AppointmentsScreen({
                           const showSessionIndicator = !booking && appointment.source !== 'episode' && (isPsychologist ? sessionState !== 'none' : sessionState === 'registered');
                           return (
                             <div key={(appointment.source ?? 'legacy') + ':' + appointment.id} className={`flex min-w-0 items-center justify-between gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold leading-none ${getMiniAppointmentChip(displayStatus)} ${group.length > 1 ? 'max-w-[48%] flex-1' : ''}`}>
-                              <div className="truncate">{appointment.hora}{appointment.source === 'episode' && ' · Primera cita'}</div>
+                              <div className="truncate">{appointment.hora}{appointment.source === 'episode' && ' · ' + (appointment.title || 'Primera cita')}</div>
                               <div className="flex items-center gap-1">
                                 {appointment.recurrenciaGrupoId && (
                                   <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-white/70 text-slate-500" title="Cita recurrente">
@@ -1175,8 +1183,8 @@ export default function AppointmentsScreen({
 
   if (booking) return <div className="space-y-4">
     {calendar}
-    <section aria-label="Horario de la primera cita" className="space-y-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm md:p-5">
-      <label className="block text-sm font-semibold text-slate-800">Fecha de la primera cita
+    <section aria-label="Horario de la cita" className="space-y-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm md:p-5">
+      <label className="block text-sm font-semibold text-slate-800">{booking.dateLabel || 'Fecha de la primera cita'}
         <input type="date" value={selectedDate} onChange={event => handleSelectDate(event.target.value)}
           className="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
       </label>
@@ -1287,7 +1295,7 @@ export default function AppointmentsScreen({
       )}
 
       {firstAppointmentsUnknown && <p role={firstAppointmentsError ? 'alert' : 'status'} className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
-        {firstAppointmentsError ? 'No pudimos confirmar las primeras citas. ' + firstAppointmentsError : 'Consultando primeras citas…'}
+        {firstAppointmentsError ? 'No pudimos confirmar todas las citas de atención. ' + firstAppointmentsError : 'Consultando citas de atención…'}
       </p>}
       {legacyCalendarUnknown && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
         <p role={legacyCalendarError ? 'alert' : 'status'}>{legacyCalendarError || 'Consultando las citas de Agenda…'}</p>
@@ -1302,6 +1310,9 @@ export default function AppointmentsScreen({
               <p className="mt-1 text-sm text-gray-500">Abre formularios en modales para mantener la agenda limpia mientras trabajas.</p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">
+              {onOpenCareDirectory && <button type="button" onClick={onOpenCareDirectory} className="inline-flex items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
+                Agendar desde una atención
+              </button>}
               <button type="button" onClick={openNewAppointmentModal} className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-700">
                 <CalendarPlus size={16} className="mr-2" /> Nueva cita
               </button>
@@ -1321,19 +1332,24 @@ export default function AppointmentsScreen({
 
       <div className="grid grid-cols-1 gap-6">
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 md:p-5">
-          <div className="flex items-center justify-between mb-4"><h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 text-indigo-500" size={20} /> Citas registradas</h3><span className="text-xs uppercase tracking-wider text-gray-400 font-semibold">{filteredAppointments.length} {firstAppointmentsUnknown || legacyCalendarUnknown ? 'confirmados' : 'resultados'}</span></div>
+          <div className="flex items-center justify-between mb-4"><h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 text-indigo-500" size={20} /> Citas registradas</h3><span className="text-xs uppercase tracking-wider text-gray-400 font-semibold">{filteredAppointments.length} {firstAppointmentsUnknown || legacyCalendarUnknown ? (filteredAppointments.length === 1 ? 'confirmado' : 'confirmados') : (filteredAppointments.length === 1 ? 'resultado' : 'resultados')}</span></div>
           <div className="space-y-3">
             {filteredAppointments.map((appointment) => {
               if (appointment.source === 'episode') return (
                 <article key={'episode:' + appointment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
                   <div className="space-y-1">
-                    <h4 className="font-bold text-slate-900">Primera cita{!isPsychologist && appointment.professionalName && ' · ' + appointment.professionalName}</h4>
-                    <p className="text-sm text-slate-700">{appointment.fecha} · {appointment.hora24} · 60 minutos · {appointment.statusLabel}</p>
+                    <h4 className="font-bold text-slate-900">{appointment.title || 'Primera cita'}
+                      {isPsychologist && appointment.patientName && ' · ' + appointment.patientName}
+                      {!isPsychologist && appointment.professionalName && ' · ' + appointment.professionalName}</h4>
+                    <p className="text-sm text-slate-700">{appointment.fecha} · {appointment.hora24} · 60 minutos · {appointment.statusLabel}{appointment.episodeAppointment && ' · Hora de Los Ángeles'}</p>
+                    {appointment.episodeAppointment?.needsResolution && <p className="text-sm font-medium text-amber-800">Cita pendiente de resolución.</p>}
                   </div>
                   {appointment.agreementId
                     ? <button type="button" className="min-h-10 rounded-lg bg-white px-3 font-semibold text-indigo-800 hover:bg-indigo-100"
                         onClick={() => onOpenFirstAppointment?.(appointment, calendarContext)}>Abrir ficha de atención</button>
-                    : <p className="text-sm text-slate-600">Ficha por confirmar</p>}
+                    : !appointment.historicalOnly && <p className="text-sm text-slate-600">Ficha por confirmar</p>}
+                  {appointment.episodeAppointment && <EpisodeAppointmentActions appointment={appointment.episodeAppointment}
+                    assignmentId={appointment.assignmentId} onChange={onEpisodeAppointmentChange} disabled={firstAppointmentsUnknown} />}
                 </article>
               );
               const patient = patients.find((currentPatient) => currentPatient.id === appointment.pacienteId);

@@ -1,4 +1,7 @@
 const errorMiddleware = (err, req, res, next) => {
+  if (err.code === 'AGENDA_RESULT_UNKNOWN') {
+    return res.status(503).json({ success: false, message: err.message, code: err.code });
+  }
   if ((err.code === 'P0001' && err.message === 'consultation_slot_unavailable')
     || (err.code === '23505' && err.constraint === 'consultation_legacy_patient_day')) {
     return res.status(409).json({ success: false, message: 'El turno solicitado no está disponible.' });

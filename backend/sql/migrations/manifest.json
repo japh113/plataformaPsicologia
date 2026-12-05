@@ -118,5 +118,10 @@
     "version": "024",
     "file": "024_public_care_requests.sql",
     "sha256": "481bbab3bf7934b105965431ad55fe398562a378ef65bc69ed56e60ea9d67dfb"
+  },
+  {
+    "version": "025",
+    "file": "025_individual_episode_agenda.sql",
+    "sha256": "fd2ce07cd3b4e9afd229c35993a3ef071bdc00be7aca788de90fa74142c6fbaa"
   }
 ]

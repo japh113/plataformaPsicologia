@@ -54,7 +54,7 @@ const handle = (operation, submit = command) => {
       res.json({ success: true, data, ...(operation === 'list' && data.incomplete ? { incomplete: true } : {}) });
     } catch (error) {
       const safe = errorFor(error);
-      return res.status(safe.status).json({ success: false, message: safe.message });
+      return res.status(safe.status).json({ success: false, message: safe.message, ...(safe.code ? { code: safe.code } : {}) });
     } finally {
       active--;
       if (isList) activeLists--;
@@ -75,7 +75,7 @@ consultations.use(consultationAuthBudget, authenticateAdmission);
 consultations.get('/',handle('list',consultation));
 consultations.get('/withdrawals',handle('withdrawals',consultation));
 consultations.get('/:id',handle('status',consultation));
-for(const op of ['sufficiency','consent','withdraw','revoke-admission','activate','book','complete','note']) {
+for(const op of ['sufficiency','consent','withdraw','revoke-admission','activate','book','complete','cancel','note']) {
   consultations.post('/:id/'+op,handle(op,consultation));
 }
 

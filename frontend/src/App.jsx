@@ -1778,6 +1778,10 @@ export default function App({onRestrictedSession}) {
   const firstAppointments = unifiedScope && firstConsultationEnabled
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
+  const refreshEpisodeAppointments = () => {
+    careOverview.invalidateAppointments();
+    return careOverview.refreshAppointments(true);
+  };
   const navigateFromMenu = view => {
     requestNavigation.clearDestination();
     setCalendarCare(null);
@@ -1824,7 +1828,7 @@ export default function App({onRestrictedSession}) {
       const future = firstAppointments === null ? [] : [
         ...firstAppointments,
         ...(clinicalUnknown ? [] : appointments.map(item => ({ ...item, statusLabel: 'Pendiente' }))),
-      ].filter(item => item.estado === 'pendiente' && item.fecha >= todayDate)
+      ].filter(item => item.episodeAppointment?.upcoming ?? (item.estado === 'pendiente' && item.fecha >= todayDate))
         .sort((a, b) => (a.fecha + a.hora24).localeCompare(b.fecha + b.hora24));
       const upcoming = firstAppointments !== null && <section aria-label="Próximas citas" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1833,7 +1837,7 @@ export default function App({onRestrictedSession}) {
         </div>
         {(firstAppointmentsUnknown || clinicalUnknown) && <p role="status">Hay citas por confirmar.</p>}
         {future.map(item => <p key={(item.source ?? 'legacy') + ':' + item.id}>
-          {item.source === 'episode' && `Primera cita · ${item.professionalName} · `}{item.fecha} · {item.hora} · {item.statusLabel}
+          {item.source === 'episode' && `${item.title || 'Primera cita'} · ${item.professionalName} · `}{item.fecha} · {item.hora} · {item.statusLabel}
         </p>)}
         {!firstAppointmentsUnknown && !clinicalUnknown && !future.length && <p className="text-sm text-slate-600">No tienes citas próximas.</p>}
       </section>;
@@ -1960,6 +1964,8 @@ export default function App({onRestrictedSession}) {
           viewContext={appointmentsViewContext}
           firstAppointments={firstAppointments} firstAppointmentsUnknown={firstAppointmentsUnknown}
           firstAppointmentsError={careOverview.consultations.error || (careOverview.consultations.incomplete ? 'Se alcanzó el límite de consulta.' : '')} onOpenFirstAppointment={openCareFromCalendar}
+          onEpisodeAppointmentChange={refreshEpisodeAppointments}
+          onOpenCareDirectory={firstAppointments !== null && isPsychologist ? () => navigateFromMenu('my-patients') : undefined}
           currentUser={currentUser}
           legacyCalendarUnknown={legacyCalendarUnknown} legacyCalendarError={errorCarga}
           onRetryLegacyCalendar={() => cargarDatos({ recheckAccess: true })}

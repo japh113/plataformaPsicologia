@@ -1,6 +1,7 @@
 import { firstAppointmentStatus } from '../mappers/appointments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import FirstBooking from './FirstBooking';
+import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { createPortal } from 'react-dom';
 import { CareDisclosure, SensitiveAction } from './CareDisclosure';
 import { apiRequest } from '../api/client';
@@ -46,6 +47,8 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   const [openBooking, setOpenBooking] = useState(false);
   const [note, setNote] = useState('');
   const generation = useRef(0);
+  const bookingAttempt = useRef(null);
+  const [uncertainBooking, setUncertainBooking] = useState(null);
   const path = '/admissions/consultations/' + assignmentId;
   const displayed = confirmationFor(detail, professional);
   const confirmed = Boolean(confirmation && confirmation.key === displayed?.key);
@@ -82,19 +85,46 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     const current = ++generation.current;
     setBusy(true);
     setError('');
+    let saved = false;
+    if (operation === 'book' && Array.isArray(detail.appointments)) {
+      const key = JSON.stringify([detail.id, payload.date, payload.time]);
+      if (bookingAttempt.current?.key !== key) bookingAttempt.current = { key, operationId: crypto.randomUUID() };
+      payload = { ...payload, operationId: bookingAttempt.current.operationId };
+    }
     try {
       await apiRequest(path + '/' + operation, {
         method: 'POST',
         body: JSON.stringify({ ...payload, confirmed: true }),
       });
       if (current !== generation.current) return;
+      saved = true;
+      if (operation === 'book') {
+        bookingAttempt.current = null;
+        setUncertainBooking(null);
+      }
       if (['book', 'complete', 'withdraw', 'revoke-admission'].includes(operation)) overview?.invalidateAppointments();
       setConfirmation(null);
       if (contextual && operation === 'activate') setOpenBooking(true);
       if (operation === 'note' || operation === 'withdraw' || operation === 'revoke-admission') setNote('');
       await load(current);
       if (current === generation.current) await onRefresh?.(operation);
+      return true;
     } catch (failure) {
+      if (current !== generation.current) return;
+      if (saved) {
+        report(Object.assign(new Error('La operación se registró. Actualiza para confirmar el estado de la agenda.'), { status: failure.status }), current);
+        void onRefresh?.(operation);
+        return true;
+      }
+      if (operation === 'book' && bookingAttempt.current && (!failure.status || failure.status >= 500)) {
+        setUncertainBooking(payload);
+        setError('El resultado de la reserva está por confirmar.');
+        return;
+      }
+      if (operation === 'book') {
+        bookingAttempt.current = null;
+        setUncertainBooking(null);
+      }
       if (contextual && operation === 'book' && failure.status === 409 && current === generation.current) {
         setError(failure.message);
         try { await load(current); } catch (refreshFailure) { report(refreshFailure, current); }
@@ -135,6 +165,15 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   if (contextual && detail?.status === 'prepared' && (!detail.sufficiencyId
     || waitingForPatient(detail, professional))) return null;
 
+  const continuity = Array.isArray(detail?.appointments);
+  const followUp = detail?.appointment?.status === 'completed';
+  const showBooking = detail?.status === 'active' && (continuity ? detail.canBook || uncertainBooking : !detail.appointment);
+  const updateAgenda = async () => {
+    overview?.invalidateAppointments();
+    await reload();
+    await onRefresh?.('cancel');
+  };
+
   const noteForm = <form className="space-y-3" autoComplete="off" onSubmit={event => {
     event.preventDefault();
     void submit('note', { appointmentId: detail.appointment.id, content: note });
@@ -147,7 +186,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     description="Retirarás la autorización de esta entrevista. Las acciones que dependan de ella dejan de estar disponibles y su documentación se conserva."
     disabled={busy} onConfirm={() => void submit('revoke-admission', { assignmentVersion: detail.admissionVersion })} />;
   return <section className="min-w-0 space-y-4" aria-label="Estado de la primera consulta">
-    {error && !(contextual && detail?.status === 'active' && !detail.appointment && professional) && <p role="alert">{error}</p>}
+    {error && !(contextual && showBooking && professional && !uncertainBooking) && <p role="alert">{error}</p>}
     {!detail && !error && <p role="status">Consultando el estado de la atención…</p>}
     {(!contextual || error) && <button type="button" className={field} disabled={busy} onClick={reload}>{contextual ? 'Reintentar consulta de atención' : 'Actualizar episodio'}</button>}
     {detail && <>
@@ -174,13 +213,15 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
           ? <button type="button" className={button} disabled={busy} onClick={() => submit('activate', { consentId: detail.consentId })}>{contextual ? 'Iniciar tratamiento' : 'Activar episodio ficticio'}</button>
           : !contextual && <p>El profesional puede activar el episodio.</p>)}
       </>}
-      {detail.status === 'active' && !detail.appointment && (professional
-        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview}
-          onBook={payload => void submit('book', payload)} error={error}
+      {uncertainBooking && <button className={button} type="button" disabled={busy}
+        onClick={() => void submit('book', uncertainBooking)}>Confirmar resultado de la reserva</button>}
+      {showBooking && !uncertainBooking && (professional
+        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview} followUp={followUp}
+          onBook={payload => submit('book', payload)} error={error}
           autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
         : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">Fecha de la primera cita <input className={field + ' mt-1 block w-full'} type="date" value={date} required onChange={event => setDate(event.target.value)} /></label>
+            <label className="block">{followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita'} <input className={field + ' mt-1 block w-full'} type="date" value={date} required onChange={event => setDate(event.target.value)} /></label>
             <label className="block">Hora de inicio <select className={field + ' mt-1 block w-full'} value={time} required onChange={event => setTime(event.target.value)}>
               <option value="">Seleccionar hora</option>
               {hours.map(hour => <option key={hour}>{hour}</option>)}
@@ -190,8 +231,8 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
         </form>
         : !contextual && <p>Todavía no hay una cita reservada.</p>)}
       {detail.appointment && <>
-        <p>Cita del {detail.appointment.date} a las {detail.appointment.time} · {detail.appointment.durationMinutes} minutos · {firstAppointmentStatus(detail.appointment)}</p>
-        {professional && detail.appointment.canComplete && (
+        {!continuity && <p>Cita del {detail.appointment.date} a las {detail.appointment.time} · {detail.appointment.durationMinutes} minutos · {firstAppointmentStatus(detail.appointment)}</p>}
+        {!continuity && professional && detail.appointment.canComplete && (
           <button type="button" className={button} disabled={busy} onClick={() => submit('complete', { appointmentId: detail.appointment.id })}>Completar cita</button>
         )}
         {professional && detail.appointment.status === 'completed' && (contextual
@@ -203,13 +244,27 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
             : noteForm)}
 
       </>}
+      {continuity && detail.appointments.length > 0 && <section className="space-y-3" aria-label="Citas de este episodio">
+        <h3 className="font-bold text-slate-900">Citas de este episodio</h3>
+        <ul className="space-y-2">
+          {detail.appointments.map(appointment => <li key={appointment.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+            <div className="space-y-1">
+              <p className="font-semibold">{appointment.kind === 'first' ? 'Primera cita' : 'Cita de seguimiento'}</p>
+              <p className="text-sm">{appointment.date} · {appointment.time} · {appointment.durationMinutes} minutos · {firstAppointmentStatus(appointment)} · Hora de Los Ángeles</p>
+              {appointment.needsResolution && <p className="text-sm font-medium text-amber-800">Cita pendiente de resolución.</p>}
+            </div>
+            <EpisodeAppointmentActions appointment={appointment} assignmentId={assignmentId} disabled={busy} onChange={updateAgenda} />
+          </li>)}
+        </ul>
+      </section>}
       {treatmentTermsTarget && detail.consentAccepted && createPortal(
         <><h4 className="font-semibold">Consentimiento de tratamiento aceptado</h4><p>{detail.consentTerms}</p></>, treatmentTermsTarget)}
       {managementTarget === undefined && !professional && detail.consentAccepted && (contextual
         ? <CareDisclosure label="Gestionar consentimiento de tratamiento">
           <p>{detail.consentTerms}</p>
           <SensitiveAction label="Retirar consentimiento de tratamiento" disabled={busy}
-            description="Se retirará el acceso a la primera consulta y a las acciones de tratamiento que dependen de este consentimiento."
+            description="Se retirará el consentimiento para este tratamiento. Las citas futuras se cancelarán y podrás consultar tu historial de citas."
             onConfirm={() => void submit('withdraw', { consentId: detail.consentId })} />
         </CareDisclosure>
         : <button type="button" className={field} disabled={busy} onClick={() => submit('withdraw', { consentId: detail.consentId })}>Retirar consentimiento de tratamiento</button>)}
@@ -262,7 +317,7 @@ export function TreatmentWithdrawals({ revision, onWithdraw, assignment, context
     {visible.map(reference => contextual || assignment
       ? <SensitiveAction key={reference.consentId} label={assignment ? 'Retirar consentimiento de tratamiento'
         : 'Retirar consentimiento · ' + reference.professionalName + ' · ' + episodeTitle(reference)}
-        description="Se retirará el acceso a la primera consulta y a las acciones de tratamiento que dependen de este consentimiento. La documentación se conserva."
+        description="Se retirará el consentimiento para este tratamiento. Las citas futuras se cancelarán y podrás consultar tu historial de citas. La documentación se conserva."
         disabled={Boolean(busy)} onConfirm={() => void withdraw(reference)} />
       : <button key={reference.consentId} type="button" className={field} disabled={Boolean(busy)}
         onClick={() => void withdraw(reference)}>Retirar consentimiento del episodio {reference.episodeId}</button>)}
