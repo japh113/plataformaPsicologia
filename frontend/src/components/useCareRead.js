@@ -15,6 +15,7 @@ export function useCareRead(path, agreementId, audience, immediate = true) {
     const readAt = performance.now();
     setRead(previous => ({
       scope, data: retain && previous.scope === scope ? previous.data : null,
+      windowed: retain && previous.scope === scope && previous.windowed,
       incomplete: retain && previous.scope === scope && previous.incomplete, error: '', loading: true,
     }));
     const options = agreementId ? { method: 'POST', body: JSON.stringify({ agreementId }), signal } : { signal };
@@ -28,7 +29,7 @@ export function useCareRead(path, agreementId, audience, immediate = true) {
         return apiRequest(path, options);
       });
       if (signal.aborted) return;
-      setRead({ scope, data: result.data, incomplete: result.incomplete === true, error: '', loading: false, readAt });
+      setRead({ scope, data: result.data, windowed: result.windowed === true, incomplete: result.incomplete === true, error: '', loading: false, readAt });
       return result;
     } catch (failure) {
       if (!signal.aborted) setRead({ scope, data: null, error: failure.message, loading: false, status: failure.status });

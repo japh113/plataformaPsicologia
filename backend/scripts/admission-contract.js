@@ -27,7 +27,9 @@ export async function verifyAdmissionContract(client,role,{install=false,runtime
     FROM pg_roles r WHERE r.oid=(SELECT proowner FROM pg_proc WHERE oid='public.admission_command(text,integer,text,jsonb)'::regprocedure)`)).rows[0];
   if(!owner?.safe)throw new Error('Unsafe admission owner');
   const optionalFunctions = ['admission_consultation(text,integer,text,jsonb)', 'admission_withdrawal_references(text,integer,double precision)',
-    'admission_appointment_history(text,integer,double precision)', 'admission_consultation_candidates(text,integer,double precision)'];
+    'admission_appointment_history(text,integer,double precision)', 'admission_consultation_candidates(text,integer,double precision)',
+    'admission_consultation_patient_agenda(text,integer,double precision,jsonb)',
+    'admission_consultation_batch(text,integer,double precision,text,jsonb)'];
   const { rows: installed } = await client.query(`SELECT signature
     FROM unnest($1::text[]) AS f(signature) WHERE to_regprocedure('public.' || signature) IS NOT NULL`, [optionalFunctions]);
   const functions = [...baselineFunctions, ...installed.map(row => row.signature)];

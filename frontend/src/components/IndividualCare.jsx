@@ -5,6 +5,7 @@ import { CareDisclosure } from './CareDisclosure';
 import { useCareAction } from './useCareAction';
 import { useCareRead } from './useCareRead';
 import { useVisibleCareRefresh } from './useVisibleCareRefresh';
+import { RetainedEpisodeHistory } from './EpisodeWorkspace';
 import { ConsultationDetail, TreatmentWithdrawals } from './FirstConsultation';
 import { careActionLabel, careChecklist, careProgress, episodeTitle, firstConsultationEnabled } from './individualCareState';
 
@@ -48,15 +49,18 @@ function JourneyProgress({ progress }) {
   </section>;
 }
 
-function NextStep({ progress, professional, children }) {
+function NextStep({ progress, professional, children, treatment }) {
   const mine = progress.owner === (professional ? 'professional' : 'patient');
   const label = progress.closed ? 'Acciones restringidas' : progress.unavailable ? 'Estado pendiente de confirmar'
     : progress.owner ? mine ? careActionLabel(progress, professional) : professional ? 'En espera del paciente' : 'En espera de tu profesional' : 'Estado de atención';
-  return <section aria-label="Siguiente paso" className="min-w-0 rounded-2xl border border-teal-200 bg-teal-50 p-4 sm:p-5">
-    <p className="text-sm font-semibold text-teal-900">{label}</p>
-    <h3 className="mt-1 text-xl font-bold tracking-tight text-slate-950">{progress.stage}</h3>
-    <p role="status" className="mt-1 text-sm leading-relaxed text-slate-700">{progress.next}</p>
-    {children && <div className="mt-4 space-y-4">{children}</div>}
+  return <section aria-label={treatment ? 'Espacio de atención' : 'Siguiente paso'}
+    className={treatment ? 'min-w-0' : 'min-w-0 rounded-2xl border border-teal-200 bg-teal-50 p-4 sm:p-5'}>
+    {!treatment && <>
+      <p className="text-sm font-semibold text-teal-900">{label}</p>
+      <h3 className="mt-1 text-xl font-bold tracking-tight text-slate-950">{progress.stage}</h3>
+      <p role="status" className="mt-1 text-sm leading-relaxed text-slate-700">{progress.next}</p>
+    </>}
+    {children && <div className={treatment ? '' : 'mt-4 space-y-4'}>{children}</div>}
   </section>;
 }
 
@@ -115,6 +119,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   const consultation = firstConsultationEnabled && item.state !== 'revoked';
   const status = consultationState?.admissionVersion === item.version ? consultationState : null;
   const active = status?.status === 'active';
+  const workspace = active && Boolean(status.workspace);
   const completed = item.episodeStatus === 'active' || ['active', 'withdrawn'].includes(status?.status);
   const progress = careChecklist(item, status, professional, consultationFailed ? 'error' : consultation ? 'loading' : 'disabled');
   const currentStep = progress.steps.findIndex(step => step.current);
@@ -132,8 +137,8 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   };
 
   return <div className="space-y-5">
-    <div className={journey}>
-      <NextStep progress={progress} professional={professional}>
+    <div className={workspace ? '' : journey}>
+      <NextStep progress={progress} professional={professional} treatment={workspace}>
         {interviewAction && <CareInterview item={item} professional={professional} completed={completed}
           consultation={status} onChange={restoreState} panel="action" />}
         {!interviewAction && !completed && item.state === 'accepted' && (item.reviewState === 'correction_requested' || (!professional && item.latestSubmission > 1))
@@ -143,8 +148,12 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
           revision={admissionRevision} assignmentVersion={item.version} onDetail={onConsultation} onUnavailable={onConsultationError} contextual
           managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview} />}
       </NextStep>
-      <JourneyProgress progress={progress} />
+      {!workspace && <JourneyProgress progress={progress} />}
     </div>
+    {!professional && !workspace && overview?.consultations.windowed &&
+      overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
+        && (record.historicalOnly || record.status === 'withdrawn')) &&
+      <RetainedEpisodeHistory assignmentId={item.id} onChange={onChange} />}
     <section aria-label="Documentos y atención" className="space-y-3">
       <h3 className="text-lg font-bold text-slate-950">Documentos y atención</h3>
       <div className="grid items-start gap-3 sm:grid-cols-2">

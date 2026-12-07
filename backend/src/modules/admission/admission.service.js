@@ -1,3 +1,4 @@
+import { documentOperations, documentWrites, validateWorkspaceInput, workspaceReads } from './consultation-workspace.js';
 import { verifyEpisodeRecordContract } from '../../../scripts/episode-record-contract.js';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -142,6 +143,9 @@ export async function consultation(actor, operation, input = {}, id) {
   configuration();
   if (!Number.isFinite(actor?.sessionExpiresAt)) throw fail('Sesión no válida.', 401);
   if (!['patient','psychologist'].includes(actor.role)) throw fail('Recurso no disponible.', 404);
+  if (documentOperations.includes(operation) && actor.role !== 'psychologist') throw fail('Recurso no disponible.', 404);
+  if (actor.role === 'patient' && operation === 'history-page' && Object.hasOwn(input, 'documentation')) throw fail('Recurso no disponible.', 404);
+  if (workspaceReads.includes(operation) || documentWrites.includes(operation)) validateWorkspaceInput(operation, input);
   if (operation === 'withdrawals' && actor.role !== 'patient') throw fail('Recurso no disponible.', 404);
   const clinicalDatabase = new URL(process.env.ADMISSION_DATABASE_URL);
   const { rows: [legacy] } = await db.query(agendaDestination + `, EXISTS (
@@ -154,7 +158,7 @@ export async function consultation(actor, operation, input = {}, id) {
         AND c.relkind='r' AND (starts_with(c.relname,'consultation_') OR starts_with(c.relname,'admission_'))
         AND (has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
           OR has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))
-  ) AS isolated`);
+  ) AS isolated, to_regclass('public.consultation_session_notes') IS NOT NULL AS workspace`);
   if (legacy.name !== clinicalDatabase.pathname.slice(1) || !legacy.isolated) throw fail('Destino de agenda incompatible.', 503);
 
   if (operation === 'withdrawals') {
@@ -167,6 +171,12 @@ export async function consultation(actor, operation, input = {}, id) {
       return result.data;
     });
   }
+
+  if (legacy.workspace && ['list', 'calendar'].includes(operation)) {
+    return consultationBatch(actor, operation, input, legacy);
+  }
+  if (((workspaceReads.includes(operation) || documentWrites.includes(operation)) && !legacy.workspace)
+      || (operation === 'note' && legacy.workspace)) throw fail('Recurso no disponible.', 404);
 
   if (operation === 'list') {
     const { ids, history } = await transaction(async client => {
@@ -201,7 +211,7 @@ export async function consultation(actor, operation, input = {}, id) {
     return rows;
   }
   if (!uuid(id)) throw fail('Recurso no disponible.', 404);
-  validateConsultation(operation, input);
+  if (!workspaceReads.includes(operation) && !documentWrites.includes(operation)) validateConsultation(operation, input);
   return consultationCommand(actor, operation, input, id, legacy);
 }
 
@@ -212,21 +222,64 @@ async function ensureConsultationDestination(client, legacy) {
   }
 }
 
-async function consultationCommand(actor, operation, input, id, legacy, professionalList = false) {
-  const data = { ...input, id, sessionExpiresAt: actor.sessionExpiresAt };
-  if (operation === 'care-review') data.fingerprint = fingerprint({ operation, input, id }, configuration().key);
+function attachContactDigests(data, context) {
+  if (context.ownRead) return;
+  const phone = normalizePhone(context.phone);
+  data.emailDigest = contactDigest('email', normalizeEmail(context.email));
+  data.phoneDigest = phone ? contactDigest('sms', phone) : null;
+}
+
+async function consultationBatch(actor, operation, input, legacy) {
+  const parameters = [actor.id, actor.sessionVersion, actor.sessionExpiresAt];
   return transaction(async client => {
     await ensureConsultationDestination(client, legacy);
+    let rows = [];
+    const { rows: [{ data: ids }] } = await client.query(
+      'SELECT public.admission_consultation_candidates($1,$2,$3) AS data', parameters);
+    const incomplete = ids.length === admissionCandidateLimit;
+    const batch = async (op, items) => (await client.query(
+      'SELECT public.admission_consultation_batch($1,$2,$3,$4,$5::jsonb) AS data',
+      [...parameters, op, JSON.stringify(items)])).rows[0].data;
+    if (ids.length) {
+      const contexts = await batch('context', ids.map(id => ({ id })));
+      rows = await batch(operation === 'calendar' ? 'calendar-window' : 'status', contexts.map(context => {
+        const request = { ...input, id: context.id };
+        attachContactDigests(request, context);
+        return request;
+      }));
+    }
+    if (actor.role === 'patient') {
+      const { rows: [{ data: history }] } = await client.query(
+        'SELECT public.admission_consultation_patient_agenda($1,$2,$3,$4::jsonb) AS data',
+        [...parameters, JSON.stringify(input)]);
+      const live = new Set(rows.map(row => row.id));
+      rows.push(...history.filter(row => !live.has(row.id)));
+    }
+    Object.defineProperties(rows, { incomplete: { value: incomplete }, windowed: { value: true } });
+    return rows;
+  });
+}
+
+async function consultationCommand(actor, operation, input, id, legacy, professionalList = false) {
+  const data = { ...input, id, sessionExpiresAt: actor.sessionExpiresAt };
+  if (legacy.workspace && operation === 'status') data.includeActivity = true;
+  if (operation === 'care-review' || documentWrites.includes(operation)) {
+    data.fingerprint = fingerprint({ operation, input, id }, configuration().key);
+  }
+  return transaction(async client => {
+    await ensureConsultationDestination(client, legacy);
+    if (operation === 'history-page' && actor.role === 'patient') {
+      const { rows: [{ data: page }] } = await client.query(
+        'SELECT public.admission_consultation_patient_agenda($1,$2,$3,$4::jsonb) AS data',
+        [actor.id, actor.sessionVersion, actor.sessionExpiresAt, JSON.stringify(data)]);
+      return page;
+    }
     const contextOperation = ['withdraw', 'cancel'].includes(operation) ? 'detail' : 'consultation';
     const { rows: [context] } = await client.query(
       'SELECT public.admission_context($1,$2,$3,$4::jsonb) AS data',
       [actor.id, actor.sessionVersion, contextOperation, JSON.stringify(data)]
     );
-    if (!context.data.ownRead) {
-      const phone = normalizePhone(context.data.phone);
-      data.emailDigest = contactDigest('email', normalizeEmail(context.data.email));
-      data.phoneDigest = phone ? contactDigest('sms', phone) : null;
-    }
+    attachContactDigests(data, context.data);
     const { rows: [result] } = await client.query(
       // Project only operational fields before returning anything from PostgreSQL.
       professionalList

@@ -1,6 +1,7 @@
 import { firstAppointmentStatus } from '../mappers/appointments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import FirstBooking from './FirstBooking';
+import EpisodeWorkspace from './EpisodeWorkspace';
 import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { createPortal } from 'react-dom';
 import { CareDisclosure, SensitiveAction } from './CareDisclosure';
@@ -59,7 +60,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     if (current !== generation.current) return;
     const next = confirmationFor(response.data, professional);
     setConfirmation(previous => previous?.key === next?.key ? previous : null);
-    setRead({ revision, data: response.data });
+    setRead({ revision, data: { ...response.data, readGeneration: current } });
     onDetail?.(response.data);
   }, [path, professional, onDetail, revision]);
 
@@ -86,7 +87,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     setBusy(true);
     setError('');
     let saved = false;
-    if (operation === 'book' && Array.isArray(detail.appointments)) {
+    if (operation === 'book' && (detail.windowed || Array.isArray(detail.appointments))) {
       const key = JSON.stringify([detail.id, payload.date, payload.time]);
       if (bookingAttempt.current?.key !== key) bookingAttempt.current = { key, operationId: crypto.randomUUID() };
       payload = { ...payload, operationId: bookingAttempt.current.operationId };
@@ -165,7 +166,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   if (contextual && detail?.status === 'prepared' && (!detail.sufficiencyId
     || waitingForPatient(detail, professional))) return null;
 
-  const continuity = Array.isArray(detail?.appointments);
+  const continuity = Boolean(detail?.windowed || Array.isArray(detail?.appointments));
   const followUp = detail?.appointment?.status === 'completed';
   const showBooking = detail?.status === 'active' && (continuity ? detail.canBook || uncertainBooking : !detail.appointment);
   const updateAgenda = async () => {
@@ -173,6 +174,22 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     await reload();
     await onRefresh?.('cancel');
   };
+
+  const bookingPanel = (professional
+        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview} followUp={followUp}
+          onBook={payload => submit('book', payload)} error={error}
+          autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
+        : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">{followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita'} <input className={field + ' mt-1 block w-full'} type="date" value={date} required onChange={event => setDate(event.target.value)} /></label>
+            <label className="block">Hora de inicio <select className={field + ' mt-1 block w-full'} value={time} required onChange={event => setTime(event.target.value)}>
+              <option value="">Seleccionar hora</option>
+              {hours.map(hour => <option key={hour}>{hour}</option>)}
+            </select></label>
+          </div>
+          <button className={button} disabled={busy || !date || !time}>{contextual ? 'Reservar primera cita' : 'Reservar cita de 60 minutos'}</button>
+        </form>
+        : !contextual && <p>Todavía no hay una cita reservada.</p>);
 
   const noteForm = <form className="space-y-3" autoComplete="off" onSubmit={event => {
     event.preventDefault();
@@ -215,27 +232,31 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
       </>}
       {uncertainBooking && <button className={button} type="button" disabled={busy}
         onClick={() => void submit('book', uncertainBooking)}>Confirmar resultado de la reserva</button>}
-      {showBooking && !uncertainBooking && (professional
-        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview} followUp={followUp}
-          onBook={payload => submit('book', payload)} error={error}
-          autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
-        : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">{followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita'} <input className={field + ' mt-1 block w-full'} type="date" value={date} required onChange={event => setDate(event.target.value)} /></label>
-            <label className="block">Hora de inicio <select className={field + ' mt-1 block w-full'} value={time} required onChange={event => setTime(event.target.value)}>
-              <option value="">Seleccionar hora</option>
-              {hours.map(hour => <option key={hour}>{hour}</option>)}
-            </select></label>
-          </div>
-          <button className={button} disabled={busy || !date || !time}>{contextual ? 'Reservar primera cita' : 'Reservar cita de 60 minutos'}</button>
-        </form>
-        : !contextual && <p>Todavía no hay una cita reservada.</p>)}
+      {detail.workspace ? <EpisodeWorkspace detail={detail} path={path} professional={professional}
+        booking={showBooking && !uncertainBooking && bookingPanel} disabled={busy} onAgendaChange={updateAgenda}
+        onDocumentChange={(operation, appointmentId) => {
+          if (operation !== 'add-session-addendum') {
+            const documentation = operation === 'finalize-session-note' ? 'finalized' : 'draft';
+            setRead(previous => {
+              if (!previous?.data.workspace) return previous;
+              const data = previous.data;
+              const appointments = data.recent.appointments.map(slot => slot.id === appointmentId ? { ...slot, documentation } : slot);
+              return { ...previous, data: { ...data, recent: { ...data.recent, appointments } } };
+            });
+            if (documentation === 'finalized') {
+              overview?.invalidateAppointments();
+              void overview?.refreshAppointments(true);
+              void reload();
+            }
+          }
+        }} />
+        : showBooking && !uncertainBooking && bookingPanel}
       {detail.appointment && <>
         {!continuity && <p>Cita del {detail.appointment.date} a las {detail.appointment.time} · {detail.appointment.durationMinutes} minutos · {firstAppointmentStatus(detail.appointment)}</p>}
         {!continuity && professional && detail.appointment.canComplete && (
           <button type="button" className={button} disabled={busy} onClick={() => submit('complete', { appointmentId: detail.appointment.id })}>Completar cita</button>
         )}
-        {professional && detail.appointment.status === 'completed' && (contextual
+        {!detail.windowed && professional && detail.appointment.status === 'completed' && (contextual
           ? <CareDisclosure label="Nota profesional privada" keepMounted>
             {detail.note ? <p className="whitespace-pre-wrap">{detail.note.content}</p> : noteForm}
           </CareDisclosure>
@@ -244,7 +265,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
             : noteForm)}
 
       </>}
-      {continuity && detail.appointments.length > 0 && <section className="space-y-3" aria-label="Citas de este episodio">
+      {Array.isArray(detail.appointments) && detail.appointments.length > 0 && <section className="space-y-3" aria-label="Citas de este episodio">
         <h3 className="font-bold text-slate-900">Citas de este episodio</h3>
         <ul className="space-y-2">
           {detail.appointments.map(appointment => <li key={appointment.id}

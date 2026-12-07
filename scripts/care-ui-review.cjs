@@ -123,6 +123,9 @@ const focus = async page => {
 };
 const label = (page, text) => page.getByLabel(text, { exact: true });
 const statusBox = page => page.getByRole('region', { name: 'Estado de la primera consulta' });
+const appointmentRow = (scope, hour, status) => scope.locator('li').filter({
+  hasText: new RegExp(' · ' + hour + '.* · ' + status),
+});
 const selector = page => label(page, 'Selecciona la atención que quieres abrir');
 
 function steps() {
@@ -169,7 +172,7 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
   await agenda.waitFor();
   if (current === 'CARE02') {
     await button(agenda, 'Volver a la ficha').click();
-    await heading(professional, 'Tratamiento iniciado').waitFor();
+    await heading(professional, 'Tratamiento activo').waitFor();
     await screenshot('06-tratamiento-iniciado', professional);
     await button(professional, 'Agendar primera cita').click();
   }
@@ -190,9 +193,9 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
     assert.equal(await slot.isChecked(), true);
   }
   await flow.click(professional, 'Reservar primera cita');
-  await statusBox(professional).getByText(new RegExp(hour + ' · 60 minutos · Pendiente')).waitFor();
+  await appointmentRow(statusBox(professional), hour, 'Pendiente').waitFor();
   await focus(patient);
-  await statusBox(patient).getByText(new RegExp(hour + ' · 60 minutos · Pendiente')).waitFor({ timeout: 24000 });
+  await appointmentRow(statusBox(patient), hour, 'Pendiente').waitFor({ timeout: 24000 });
   if (current === 'CARE02') {
     await screenshot('07-primera-cita', patient);
     await summary(patient, /^Gestionar atención/).click();
@@ -208,7 +211,7 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
     await patient.keyboard.press('Escape');
     assert.equal(await dialog.isVisible(), false);
     await patient.waitForFunction(() => document.activeElement?.textContent === 'Retirar consentimiento de tratamiento');
-    await label(patient, 'Etapas completadas').waitFor();
+    assert.equal(await label(patient, 'Etapas completadas').count(), 0);
   }
   return consentId;
 }
@@ -396,10 +399,55 @@ async function main() {
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
     await button(professional, 'Completar cita').click();
-    await summary(professional, /^Nota profesional privada$/).click();
-    await professional.getByLabel('Nota profesional privada').fill('Original ficticio reservado CARE03');
-    await button(professional, 'Registrar nota privada').click();
-    await professional.getByText('Original ficticio reservado CARE03', { exact: true }).waitFor();
+    const requests = [];
+    const countDocumentationRequests = request => {
+      const pathname = new URL(request.url()).pathname;
+      if (/\/(documentation|save-session-draft|finalize-session-note|add-session-addendum)$/.test(pathname)) {
+        requests.push(pathname.split('/').at(-1));
+      }
+    };
+    professional.on('request', countDocumentationRequests);
+    await button(professional, 'Documentar sesión').click();
+    const editor = professional.getByRole('dialog', { name: 'Documentación de la sesión' });
+    await editor.getByLabel('Evolución del paciente').fill('Evolución ficticia reservada CARE03');
+    await button(editor, 'Guardar borrador').click();
+    await editor.getByText('Borrador guardado.').waitFor();
+    const list = await confirmed(professional, '/consultations');
+    const episode = list.body.data.find(item => item.patientName === 'bq2' && item.workspace);
+    assert.ok(episode);
+    const authorSession = await login('bp2', 1280);
+    try {
+      const simultaneous = await confirmed(authorSession, '/consultations/' + episode.id + '/save-session-draft', {
+        confirmed: true, operationId: randomUUID(), appointmentId: episode.appointment.id, expectedRevision: 1,
+        fields: { evolution: 'Evolución ficticia reservada CARE03', interventions: 'Otro cliente', observations: '', plan: '' },
+      });
+      assert.equal(simultaneous.status, 200);
+    } finally {
+      await authorSession.context().close();
+    }
+    await editor.getByLabel('Plan de continuidad').fill('Plan ficticio local');
+    await button(editor, 'Guardar borrador').click();
+    await button(editor, 'Consultar versión vigente').click();
+    await editor.getByText('Otro cliente', { exact: true }).waitFor();
+    await button(editor, 'Usar versión vigente').click();
+    await editor.getByLabel('Plan de continuidad').fill('Plan revisado de continuidad');
+    await button(editor, 'Guardar borrador').click();
+    await editor.getByText('Borrador guardado.').waitFor();
+    await button(editor, 'Revisar y finalizar').click();
+    await button(editor, 'Finalizar esta revisión').click();
+    await heading(editor, 'Nota finalizada').waitFor();
+    await editor.getByLabel('Motivo', { exact: true }).fill('Precisión ficticia');
+    await editor.getByLabel('Corrección o ampliación').fill('Adenda ficticia reservada');
+    await button(editor, 'Incorporar adenda').click();
+    await heading(editor, 'Adendas').waitFor();
+    await editor.getByText('Adenda ficticia reservada', { exact: true }).waitFor();
+    assert.deepEqual(requests, [
+      'documentation', 'save-session-draft', 'save-session-draft', 'documentation', 'save-session-draft',
+      'finalize-session-note', 'documentation', 'add-session-addendum', 'documentation',
+    ]);
+    professional.off('request', countDocumentationRequests);
+    await screenshot('19-nota-finalizada-escritorio', professional);
+    await button(editor, 'Cerrar').click();
     const legacyAppointmentWrites = [];
     for (const page of [professional, patient]) {
       page.on('request', request => {
@@ -415,7 +463,7 @@ async function main() {
     await professional.getByText(new RegExp(bookedDay + ' · 10:00 · 60 minutos · Completada')).waitFor();
     await screenshot('12-agenda-psicologo', professional);
     await button(professional, 'Abrir ficha de atención').click();
-    await statusBox(professional).getByText(/10:00 · 60 minutos · Completada/).waitFor();
+    await appointmentRow(statusBox(professional), '10:00', 'Completada').waitFor();
     await button(professional, 'Volver a Agenda').click();
     assert.equal(await professional.locator('main input[type=date]').first().inputValue(), bookedDay);
     await openProfessional();
@@ -430,8 +478,8 @@ async function main() {
     await screenshot('13-mis-citas-paciente', patient);
     await button(patient, 'Abrir ficha de atención').click();
     const detail = statusBox(patient);
-    await detail.getByText(/10:00 · 60 minutos · Completada/).waitFor();
-    assert.doesNotMatch(await detail.innerText(), /Original ficticio reservado|Nota profesional privada/i);
+    await appointmentRow(detail, '10:00', 'Completada').waitFor();
+    assert.doesNotMatch(await detail.innerText(), /Evolución ficticia reservada|Adenda ficticia reservada|Nota finalizada|documentación pendiente/i);
     await button(patient, 'Volver a Mis citas').click();
     assert.equal(await patient.locator('main input[type=date]').first().inputValue(), bookedDay);
     assert.deepEqual(legacyAppointmentWrites, []);
@@ -554,7 +602,7 @@ async function main() {
       await clinician.context().close();
       await owner.context().close();
     }
-  });
+  }, [409]);
 
   await scenario('CARE04', async () => {
     selectedPage = professional;
@@ -635,7 +683,7 @@ async function main() {
     await button(patient, 'Ver atención').click();
     await conclude(steps(), '09:00', 2);
     await button(professional, 'Completar cita').click();
-    await statusBox(professional).getByText(/09:00 · 60 minutos · Completada/).waitFor();
+    await appointmentRow(statusBox(professional), '09:00', 'Completada').waitFor();
     const day = offset => new Date(Date.now() + offset*86400000).toISOString().slice(0,10);
     const reserve = async date => {
       await button(professional, 'Agendar cita de seguimiento').click();
@@ -644,12 +692,11 @@ async function main() {
       await dialog.locator('input[type=radio][value="11:00"]').press('Space');
       await button(dialog, 'Reservar cita de seguimiento').click();
       await dialog.waitFor({ state:'hidden' });
-      await professional.getByRole('region', { name:'Citas de este episodio' })
-        .getByText(new RegExp(date + ' · 11:00.*Pendiente')).waitFor();
+      await professional.getByRole('region', { name:'Próximas reservas' }).getByText(/ · 11:00$/).first().waitFor();
     };
     await reserve(day(7));
     await reserve(day(8));
-    assert.equal(await professional.getByRole('region', { name:'Citas de este episodio' }).getByText('Cita de seguimiento',{ exact:true }).count(),2);
+    assert.equal(await professional.getByRole('region', { name:'Próximas reservas' }).getByText('Cita de seguimiento · Pendiente',{ exact:true }).count(),2);
     await screenshot('17-continuidad-escritorio',professional);
     selectedPage = patient;
     await button(nav(patient),'Mis citas').click();

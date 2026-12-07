@@ -184,3 +184,21 @@ FIRST_CONSULTATION_ENABLED=true CONSULTATION_CONTINUITY_DEMO=true bash scripts/c
 ```
 
 La [suite HTTP/PostgreSQL](../backend/test/episode-agenda.integration.test.js) se ejecuta en la matriz existente de integración. Chromium CARE usa la misma sucesora y amplía la regresión con CARE05 en escritorio y móvil. [Contrato de agenda](stage2a-identity-directory-intake.md#agenda-individual-por-episodio)
+
+## Demo del expediente activo
+
+Crear un destino ficticio nuevo con el mismo wrapper de admisión.
+
+```bash
+FIRST_CONSULTATION_ENABLED=true CONSULTATION_WORKSPACE_DEMO=true bash scripts/clinical-episodes.sh admission-demo
+```
+
+Abrir la URL de loopback que imprime el wrapper y usar `Episode-Demo-Only-284!` con las cuentas ficticias de la tabla.
+
+| Cuenta | Recorrido |
+| --- | --- |
+| `bp1@bilateral.invalid` y `bq1@bilateral.invalid` | Entrevista propuesta y siguiente acción de incorporación. |
+| `bp4@bilateral.invalid` | En Mis pacientes abrir bq5. Revisar próximas reservas, última sesión, primera cita por documentar, borrador y nota finalizada con adenda. Abrir el historial, filtrar citas completadas y avanzar por las páginas. En la ficha de bq6, revisar ausencia de próximas citas y la última sesión de hace unos meses. |
+| `bq5@bilateral.invalid` y `bq6@bilateral.invalid` | En Mi atención revisar citas, historial propio y documentos de incorporación autorizados. |
+
+Para comprobar la concurrencia, abrir el mismo borrador con bp4 en dos navegadores, guardar una edición en el primero e intentar guardar en el segundo. Usar la consulta de la versión vigente antes de decidir sobre el cambio local. Cerrar los navegadores y ejecutar el comando `cleanup` con el UUID exacto impreso por esa ejecución. El wrapper verifica la propiedad del proyecto antes de retirar sus recursos.

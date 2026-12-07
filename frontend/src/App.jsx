@@ -1775,6 +1775,9 @@ export default function App({onRestrictedSession}) {
 
   const appointmentScope = JSON.stringify([currentUser?.id, invitationSession]);
   const calendarSelection = calendarCare?.scope === appointmentScope ? calendarCare : null;
+  const episodeCalendar = careOverview.consultations.windowed ? {
+    scope: careOverview.calendarScope, revision: careOverview.calendarRevision, assignments: careOverview.admissions.data,
+  } : null;
   const firstAppointments = unifiedScope && firstConsultationEnabled
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
@@ -1789,7 +1792,7 @@ export default function App({onRestrictedSession}) {
     setVistaActiva(view);
   };
   const openCareFromCalendar = (appointment, context) => {
-    if (!appointment.agreementId || !firstAppointments?.some(item => item.assignmentId === appointment.assignmentId
+    if (!appointment.agreementId || !careOverview.admissions.data?.some(item => item.id === appointment.assignmentId
       && item.episodeId === appointment.episodeId && item.agreementId === appointment.agreementId)) return;
     setAppointmentsViewContext({ ...context, nonce: Date.now() });
     setCalendarCare({ agreementId: appointment.agreementId, episodeId: appointment.episodeId, scope: appointmentScope });
@@ -1963,6 +1966,7 @@ export default function App({onRestrictedSession}) {
           key={`appointments-${appointmentsViewContext.nonce || 'default'}-${currentUser?.id || 'anonymous'}`}
           viewContext={appointmentsViewContext}
           firstAppointments={firstAppointments} firstAppointmentsUnknown={firstAppointmentsUnknown}
+          episodeCalendar={episodeCalendar}
           firstAppointmentsError={careOverview.consultations.error || (careOverview.consultations.incomplete ? 'Se alcanzó el límite de consulta.' : '')} onOpenFirstAppointment={openCareFromCalendar}
           onEpisodeAppointmentChange={refreshEpisodeAppointments}
           onOpenCareDirectory={firstAppointments !== null && isPsychologist ? () => navigateFromMenu('my-patients') : undefined}

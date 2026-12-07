@@ -1,3 +1,4 @@
+import AppointmentWorkspaceSummary from '../components/AppointmentWorkspaceSummary';
 import PublicCareRequests from '../components/PublicCareRequests';
 import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import {publicCareRequestsEnabled} from '../api/careRequests';
@@ -328,15 +329,21 @@ function PatientCareCard({ name, stage, audience, children, linkStatus = 'Vincul
       <div className="min-w-0 flex-1">
         <h3 className="break-words text-lg font-bold leading-tight text-slate-950">{name}</h3>
         <p className="mt-1 text-sm font-medium text-slate-700">{stage?.stage ?? linkStatus}</p>
-        {inTreatment && <p className="mt-1 text-xs font-semibold text-teal-800">Tratamiento activo</p>}
+        {inTreatment && !stage?.workspace && <p className="mt-1 text-xs font-semibold text-teal-800">Tratamiento activo</p>}
         {other && <p className="mt-1 text-xs font-medium text-slate-600">{audience === 'professional' ? 'En espera del paciente' : 'En espera de tu profesional'}</p>}
         {waiting && <p className="mt-2 inline-block rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950">{careActionLabel(stage, audience === 'professional')}</p>}
       </div>
     </div>
-    {audience && <p className="mt-3 text-sm leading-relaxed text-slate-600">
+    {stage?.workspace && <div className="mt-4">
+      <AppointmentWorkspaceSummary summary={stage.workspace} professional={audience === 'professional'} />
+      {audience === 'professional' && stage.workspace.documentationPending > 0 && <p className="mt-2 text-sm text-indigo-800">
+        {stage.workspace.documentationPending === 1 ? '1 sesión por documentar' : stage.workspace.documentationPending + ' sesiones por documentar'}
+      </p>}
+    </div>}
+    {audience && !stage?.workspace && <p className="mt-3 text-sm leading-relaxed text-slate-600">
       {!stage || stage.unavailable ? 'Próxima acción por confirmar.' : stage.next}
     </p>}
-    {stage?.steps && !stage.closed && !stage.unavailable && <div className="mt-4 flex items-center gap-3">
+    {stage?.steps && !stage.workspace && !stage.closed && !stage.unavailable && <div className="mt-4 flex items-center gap-3">
       <div className="flex flex-1 gap-1" aria-hidden="true">
         {stage.steps.map(step => <span key={step.label} className={`h-1.5 flex-1 rounded-full ${step.complete ? 'bg-teal-700' : step.current ? 'bg-amber-400' : 'bg-slate-200'}`} />)}
       </div>

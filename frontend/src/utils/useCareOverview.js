@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCareRead } from '../components/useCareRead';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { agreementCare, firstConsultationEnabled } from '../components/individualCareState';
@@ -16,6 +16,7 @@ export function useCareOverview(scope, professional) {
   const { reload: reloadAdmissions } = admissions;
   const { reload: reloadConsultations } = consultations;
   const lifetime = useRef(null);
+  const [calendarRevision, setCalendarRevision] = useState(0);
   const reload = useCallback(async (retain = false, refreshAfter = false, {
     kind = 'full', notBefore = null,
   } = {}) => {
@@ -74,7 +75,10 @@ export function useCareOverview(scope, professional) {
   });
   const invalidateAppointments = useCallback(() => {
     const owner = lifetime.current;
-    if (owner?.scope === readScope) owner.appointmentsChangedAt = performance.now();
+    if (owner?.scope === readScope) {
+      owner.appointmentsChangedAt = performance.now();
+      setCalendarRevision(value => value + 1);
+    }
   }, [readScope]);
   const refreshAppointments = useCallback((force = false) => {
     const changed = lifetime.current?.appointmentsChangedAt;
@@ -94,5 +98,5 @@ export function useCareOverview(scope, professional) {
   const count = agreements?.reduce((total, link) => total
     + (forAgreement(professional ? link.agreementId : link.id)?.filter(stage => stage.owner === audience).length ?? 0), 0) ?? 0;
   return { links, admissions, consultations, forAgreement, reload, refreshIfStale, refreshPatientOverview,
-    refreshAppointments, invalidateAppointments, count, incomplete };
+    refreshAppointments, invalidateAppointments, calendarScope: readScope, calendarRevision, count, incomplete };
 }

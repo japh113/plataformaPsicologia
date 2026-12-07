@@ -28,6 +28,7 @@ export function careProgress(item, consultation, professional, consultationRead)
     : 'Tu profesional te enviará la entrevista inicial desde esta ficha.');
   if (item.reviewState === 'correction_requested') return result('Corrección pendiente', item.mode === 'directed'
     ? 'El psicólogo debe resolver la solicitud.' : 'El paciente debe corregir y enviar una nueva versión.');
+  if (consultation?.workspace) return result('Tratamiento activo', '');
   if (consultation?.hasAppointment && !consultation.appointmentSlot) return result('Primera cita registrada', 'Consulta la cita desde la ficha.');
   const slot = consultation?.appointment ?? consultation?.appointmentSlot;
   if (slot) {
@@ -92,6 +93,9 @@ export function agreementCare(agreementId, assignments, consultations, professio
     const mismatched = detail && ((detail.admissionVersion != null && detail.admissionVersion !== item.version)
       || (item.episodeStatus !== detail.status && detail.status !== 'withdrawn'));
     if (mismatched || (firstConsultationEnabled && item.id && !detail && item.state !== 'revoked')) return { unavailable: true };
-    return careChecklist(item, detail, professional, firstConsultationEnabled ? 'loaded' : 'disabled');
+    return {
+      ...careChecklist(item, detail, professional, firstConsultationEnabled ? 'loaded' : 'disabled'),
+      ...(detail?.workspace ? { workspace: detail.workspace } : {}),
+    };
   });
 }
