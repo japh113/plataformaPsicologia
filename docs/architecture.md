@@ -52,7 +52,7 @@ La elegibilidad adulta del registro B usa exclusivamente la referencia civil Ame
 
 La política de día clínico aún usa America/Los_Angeles en partes de aplicación/001; etapa 2E sigue pendiente. No cambiar zona ni interpretar histórico por efecto de esta documentación.
 
-En el candidato 4.1, 025 evoluciona `consultation_appointments` con citas repetibles, referencia temporal y cancelaciones conservadas. Las mutaciones legacy de turnos y disponibilidad toman la guarda compartida antes de validar y leen con la misma conexión. El calendario combina ambos orígenes y cada uno conserva sus permisos. [Contrato de agenda individual](stage2a-identity-directory-intake.md#agenda-individual-por-episodio)
+En el hito 4.1 integrado para ensayo ficticio aislado, 025 evoluciona `consultation_appointments` con citas repetibles, referencia temporal y cancelaciones conservadas. Las mutaciones legacy de turnos y disponibilidad toman la guarda compartida antes de validar y leen con la misma conexión. El calendario combina ambos orígenes y cada uno conserva sus permisos. [Contrato de agenda individual](stage2a-identity-directory-intake.md#agenda-individual-por-episodio)
 
 ## SQL integrado y fundamentos no activados
 
