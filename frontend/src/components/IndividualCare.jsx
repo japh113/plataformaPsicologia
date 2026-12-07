@@ -150,7 +150,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
       </NextStep>
       {!workspace && <JourneyProgress progress={progress} />}
     </div>
-    {!professional && !workspace && windowed &&
+    {!professional && !workspace && overview?.consultations.windowed &&
       (status?.status === 'withdrawn' || (item.state === 'revoked' && completed) ||
         overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
           && (record.historicalOnly || record.status === 'withdrawn'))) &&
