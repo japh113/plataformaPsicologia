@@ -176,7 +176,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   };
 
   const bookingPanel = (professional
-        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview} followUp={followUp}
+        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview} followUp={followUp} windowed={detail?.windowed}
           onBook={payload => submit('book', payload)} error={error}
           autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
         : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>
@@ -244,8 +244,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
               return { ...previous, data: { ...data, recent: { ...data.recent, appointments } } };
             });
             if (documentation === 'finalized') {
-              overview?.invalidateAppointments();
-              void overview?.refreshAppointments(true);
+              overview?.invalidateContext();
               void reload();
             }
           }

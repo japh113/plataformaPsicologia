@@ -196,7 +196,7 @@ export default function App({onRestrictedSession}) {
   const unifiedScope = bilateralEnabled && unifiedCareEnabled && import.meta.env?.VITE_ADMISSION_ENABLED === 'true'
     && (isPsychologist || patientCare) && !authLoading && getAuthToken()
     ? JSON.stringify([currentUser.id, currentUser.role, invitationSession]) : null;
-  const careOverview = useCareOverview(unifiedScope, isPsychologist);
+  const careOverview = useCareOverview(unifiedScope, isPsychologist, vistaActiva === 'appointments');
   const requestNavigation = usePublicCareRequests(unifiedScope, currentUser?.id, currentUser?.role, setVistaActiva);
   const {requestEntry, returnProfessional, careProcess} = requestNavigation;
   const actionCount = pendingCount + careOverview.count + requestNavigation.count;
@@ -1783,12 +1783,16 @@ export default function App({onRestrictedSession}) {
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
   const refreshEpisodeAppointments = () => {
     careOverview.invalidateAppointments();
+    if (episodeCalendar) {
+      careOverview.invalidateContext();
+      return;
+    }
     return careOverview.refreshAppointments(true);
   };
   const navigateFromMenu = view => {
     requestNavigation.clearDestination();
     setCalendarCare(null);
-    if (view === 'appointments' && firstAppointments !== null) void careOverview.refreshAppointments();
+    if (view === 'appointments' && firstAppointments !== null && !episodeCalendar) void careOverview.refreshAppointments();
     setVistaActiva(view);
   };
   const openCareFromCalendar = (appointment, context) => {
@@ -1828,14 +1832,19 @@ export default function App({onRestrictedSession}) {
               <button type="button" className="mt-3 font-semibold text-indigo-700" onClick={() => cargarDatos({ recheckAccess: true })}>Reintentar seguimiento</button>
             </>}
           </section>;
-      const future = firstAppointments === null ? [] : [
-        ...firstAppointments,
+      const preview = episodeCalendar
+        ? getFirstCalendarAppointments((careOverview.consultations.data ?? []).map(row => ({
+          ...row, appointments: row.workspace?.nextAppointment ? [row.workspace.nextAppointment] : [],
+        })), careOverview.admissions.data)
+        : firstAppointments;
+      const future = preview === null ? [] : [
+        ...preview,
         ...(clinicalUnknown ? [] : appointments.map(item => ({ ...item, statusLabel: 'Pendiente' }))),
       ].filter(item => item.episodeAppointment?.upcoming ?? (item.estado === 'pendiente' && item.fecha >= todayDate))
         .sort((a, b) => (a.fecha + a.hora24).localeCompare(b.fecha + b.hora24));
       const upcoming = firstAppointments !== null && <section aria-label="Próximas citas" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold text-slate-900">Próximas citas</h2>
+          <h2 className="font-bold text-slate-900">{episodeCalendar ? 'Próxima cita por atención' : 'Próximas citas'}</h2>
           <button type="button" className="font-semibold text-indigo-700" onClick={() => abrirAgenda()}>Ver Mis citas</button>
         </div>
         {(firstAppointmentsUnknown || clinicalUnknown) && <p role="status">Hay citas por confirmar.</p>}

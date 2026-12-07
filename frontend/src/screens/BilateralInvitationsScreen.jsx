@@ -789,6 +789,10 @@ export default function BilateralInvitationsScreen({
   const headingRef = useRef(null);
   const focusHeading = useRef(!professional || Boolean(initialAgreement || initialRequests || initialInvitation));
   const refreshReceived = receivedInvitations?.refresh;
+  const refreshOverview = careOverview?.consultations.windowed ? careOverview.refreshIfStale : undefined;
+  useEffect(() => {
+    if (page === 'linked' || page === 'invitations') void refreshOverview?.();
+  }, [page, refreshOverview]);
 
   function open(target, id = null) {
     setSelection(id);

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { chromium } = require('playwright');
+const { chromium, request } = require('playwright');
 
 const root = process.env.REVIEW_BASE;
 const results = [], events = [], screenshots = [];
@@ -62,6 +62,10 @@ async function login(who, width) {
   page.on('pageerror', () => events.push({ scenario: current, type: 'pageerror', expected: false }));
   page.on('response', response => {
     if (response.status() >= 400) events.push({ scenario: current, type: 'http', status: response.status(), expected: expected.has(response.status()) });
+    if (response.status() === 429 && !expected.has(429)) {
+      const endpoint = new URL(response.url()).pathname.replace(/[a-f0-9-]{36}/g, ':id');
+      console.log('Unexpected 429', endpoint, response.headers()['retry-after'], response.headers()['ratelimit']);
+    }
   });
   await page.goto(root);
   await page.getByLabel(/correo/i).first().fill(who + '@bilateral.invalid');
@@ -398,7 +402,12 @@ async function main() {
     selectedPage = professional;
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
+    const completed = professional.waitForResponse(response => response.url().endsWith('/complete')
+      && response.request().method() === 'POST' && response.status() === 200);
     await button(professional, 'Completar cita').click();
+    const completion = await completed;
+    const path = new URL(completion.url()).pathname.replace(/\/complete$/, '/save-session-draft');
+    const { appointmentId } = completion.request().postDataJSON();
     const requests = [];
     const countDocumentationRequests = request => {
       const pathname = new URL(request.url()).pathname;
@@ -412,18 +421,18 @@ async function main() {
     await editor.getByLabel('Evolución del paciente').fill('Evolución ficticia reservada CARE03');
     await button(editor, 'Guardar borrador').click();
     await editor.getByText('Borrador guardado.').waitFor();
-    const list = await confirmed(professional, '/consultations');
-    const episode = list.body.data.find(item => item.patientName === 'bq2' && item.workspace);
-    assert.ok(episode);
-    const authorSession = await login('bp2', 1280);
+    const token = await professional.evaluate(() => localStorage.getItem('psicopanel_auth_token'));
+    const competingClient = await request.newContext({
+      baseURL: 'http://api:5000', extraHTTPHeaders: { Authorization: 'Bearer ' + token },
+    });
     try {
-      const simultaneous = await confirmed(authorSession, '/consultations/' + episode.id + '/save-session-draft', {
-        confirmed: true, operationId: randomUUID(), appointmentId: episode.appointment.id, expectedRevision: 1,
+      const simultaneous = await competingClient.post(path, { data: {
+        confirmed: true, operationId: randomUUID(), appointmentId, expectedRevision: 1,
         fields: { evolution: 'Evolución ficticia reservada CARE03', interventions: 'Otro cliente', observations: '', plan: '' },
-      });
-      assert.equal(simultaneous.status, 200);
+      } });
+      assert.equal(simultaneous.status(), 200);
     } finally {
-      await authorSession.context().close();
+      await competingClient.dispose();
     }
     await editor.getByLabel('Plan de continuidad').fill('Plan ficticio local');
     await button(editor, 'Guardar borrador').click();

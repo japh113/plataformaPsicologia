@@ -13,17 +13,17 @@ const clinicClock = new Intl.DateTimeFormat('sv-SE', {
 const professional = { role: 'psychologist' };
 const empty = [];
 
-function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook, error, overview, followUp }) {
+function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook, error, overview, followUp, windowed: windowedDetail }) {
   const today = clinicClock.format(new Date());
   const weekly = useCareRead('/availability/me');
   const exceptions = useCareRead('/availability/me/exceptions');
   const agenda = useCareRead('/appointments');
-  const ownConsultations = useCareRead(overview ? null : '/admissions/consultations');
+  const ownConsultations = useCareRead(overview || windowedDetail ? null : '/admissions/consultations');
   const consultations = overview?.consultations ?? ownConsultations;
   const query = date ? '?date=' + encodeURIComponent(date) : '';
   const waitlist = useCareRead(date ? '/appointments/waitlist' + query : null);
   const localReads = [weekly, exceptions, agenda, waitlist];
-  const windowed = consultations.windowed === true;
+  const windowed = windowedDetail === true || consultations.windowed === true;
   const overviewRefresh = useEffectEvent(() => { if (!windowed) void overview?.refreshAppointments(); });
   useEffect(() => { overviewRefresh(); }, []);
   const refresh = retain => Promise.all([
@@ -36,7 +36,7 @@ function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook
 
   const appointments = useMemo(() => (agenda.data ?? []).map(mapBackendAppointmentToUiAppointment), [agenda.data]);
   const legacySlots = useMemo(() => windowed ? null : getFirstCalendarAppointments(consultations.data), [windowed, consultations.data]);
-  const episodeCalendar = windowed ? { scope: overview?.calendarScope, revision: overview?.calendarRevision } : null;
+  const episodeCalendar = windowed ? { scope: overview?.calendarScope } : null;
   const entries = useMemo(() => waitlist.data?.filter(item => item.status === 'active')
     .map(mapBackendWaitlistToUiWaitlistEntry) ?? empty, [waitlist.data]);
   const day = getDayAvailability(date,

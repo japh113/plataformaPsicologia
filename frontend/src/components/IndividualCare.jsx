@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
 import { ClipboardList, FileCheck2, Settings2, UsersRound } from 'lucide-react';
 import { CareDisclosure } from './CareDisclosure';
@@ -150,9 +150,10 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
       </NextStep>
       {!workspace && <JourneyProgress progress={progress} />}
     </div>
-    {!professional && !workspace && overview?.consultations.windowed &&
-      overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
-        && (record.historicalOnly || record.status === 'withdrawn')) &&
+    {!professional && !workspace && windowed &&
+      (status?.status === 'withdrawn' || (item.state === 'revoked' && completed) ||
+        overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
+          && (record.historicalOnly || record.status === 'withdrawn'))) &&
       <RetainedEpisodeHistory assignmentId={item.id} onChange={onChange} />}
     <section aria-label="Documentos y atención" className="space-y-3">
       <h3 className="text-lg font-bold text-slate-950">Documentos y atención</h3>
@@ -187,7 +188,13 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const [selection, setSelection] = useState(initialEpisode ?? '');
   const episodeLabel = useId();
   const reload = admissions.reload;
+  const holdOverview = overview?.holdDetail;
+  const windowed = overview?.consultations.windowed;
+  useEffect(() => {
+    if (windowed) return holdOverview?.();
+  }, [holdOverview, windowed]);
   const onOverviewChange = overview?.refreshIfStale;
+  const invalidateOverviewContext = overview?.invalidateContext;
   const refreshAppointments = overview?.refreshAppointments;
   const consultationSummaries = overview?.consultations.data;
   const lastRefresh = useRef(0);
@@ -198,12 +205,14 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const onChange = useCallback(async operation => {
     // These writes update consultation detail, not the agreement's admission index.
     if (!['consent', 'book', 'complete', 'cancel', 'note'].includes(operation)) await refreshContext();
-    if (['book', 'complete', 'cancel', 'withdraw', 'revoke-admission'].includes(operation)) {
+    if (windowed) {
+      invalidateOverviewContext?.();
+    } else if (['book', 'complete', 'cancel', 'withdraw', 'revoke-admission'].includes(operation)) {
       void refreshAppointments?.();
     } else {
       void onOverviewChange?.();
     }
-  }, [refreshContext, onOverviewChange, refreshAppointments]);
+  }, [refreshContext, onOverviewChange, refreshAppointments, windowed, invalidateOverviewContext]);
   useVisibleCareRefresh(() => {
     if (!admissions.loading && Date.now() - lastRefresh.current >= contextRefreshGapMs) return refreshContext();
   });

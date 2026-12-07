@@ -240,8 +240,12 @@ export default function AppointmentsScreen({
   const outside = episodeCalendar && selectedDate && (selectedDate < rangeFrom || selectedDate > rangeThrough);
   const outsideRead = useCareRead(outside ? calendarPath(selectedDate, selectedDate) : null, null, calendarScope);
   useVisibleCareRefresh(() => {
-    if (windowRead.loading || outsideRead.loading) return;
-    return Promise.all([windowRead.reload(true), outsideRead.reload(true)]);
+    const now = performance.now();
+    const needsRefresh = read => !read.loading && (!read.readAt || read.incomplete || now - read.readAt >= 8000);
+    return Promise.all([
+      needsRefresh(windowRead) && windowRead.reload(true),
+      outside && needsRefresh(outsideRead) && outsideRead.reload(true),
+    ]);
   }, Boolean(episodeCalendar), 8000);
   const windowSlots = useMemo(() => getFirstCalendarAppointments(windowRead.data, episodeCalendar?.assignments), [windowRead.data, episodeCalendar?.assignments]);
   const outsideSlots = useMemo(() => getFirstCalendarAppointments(outsideRead.data, episodeCalendar?.assignments), [outsideRead.data, episodeCalendar?.assignments]);
