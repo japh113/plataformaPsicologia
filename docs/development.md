@@ -202,3 +202,5 @@ Abrir la URL de loopback que imprime el wrapper y usar `Episode-Demo-Only-284!` 
 | `bq5@bilateral.invalid` y `bq6@bilateral.invalid` | En Mi atención revisar citas, historial propio y documentos de incorporación autorizados. |
 
 Para comprobar la concurrencia, abrir el mismo borrador con bp4 en dos navegadores, guardar una edición en el primero e intentar guardar en el segundo. Usar la consulta de la versión vigente antes de decidir sobre el cambio local. Cerrar los navegadores y ejecutar el comando `cleanup` con el UUID exacto impreso por esa ejecución. El wrapper verifica la propiedad del proyecto antes de retirar sus recursos.
+
+[Ficha profesional en escritorio](evidence/expediente-episodio/ficha-escritorio.png) · [Nota finalizada y adenda](evidence/expediente-episodio/nota-escritorio.png) · [Mi atención en móvil](evidence/expediente-episodio/atencion-movil.png)
