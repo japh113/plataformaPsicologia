@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
-import { ClipboardList, FileCheck2, Link2, Settings2, UsersRound } from 'lucide-react';
+import { CalendarDays, ClipboardList, FileCheck2, HeartPulse, Link2, Settings2, Target, UsersRound } from 'lucide-react';
 import CareSectionNav, { CareView } from './CareSectionNav';
 import { CareDisclosure } from './CareDisclosure';
 import { useCareAction } from './useCareAction';
@@ -8,6 +8,7 @@ import { useCareRead } from './useCareRead';
 import { useVisibleCareRefresh } from './useVisibleCareRefresh';
 import { RetainedEpisodeHistory } from './EpisodeWorkspace';
 import { ConsultationDetail, TreatmentWithdrawals } from './FirstConsultation';
+import { episodeStartDisplay } from './episodeWorkspaceDates';
 import { careActionLabel, careChecklist, careProgress, episodeTitle, firstConsultationEnabled } from './individualCareState';
 
 const section = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5';
@@ -109,23 +110,46 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function CareProfileHeader({ profile, active, onManage }) {
+function EpisodeMetadata({ episode, onManage }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const start = episodeStartDisplay(episode.episodeStartedAt, now);
+  return <div className="care-hero__context">
+    <dl className="care-hero__meta">
+      <div className="care-hero__fact">
+        <dt><CalendarDays size={25} aria-hidden="true" />Episodio actual</dt>
+        <dd>{start ? <>Desde <time dateTime={episode.episodeStartedAt}>{start.date}</time></> : 'Fecha no disponible'}</dd>
+        {start && <dd className="care-hero__duration">{start.duration}</dd>}
+      </div>
+      {episode.episodeModality === 'individual' && <div className="care-hero__fact">
+        <dt><Target size={25} aria-hidden="true" />Modalidad</dt>
+        <dd>Individual</dd>
+      </div>}
+    </dl>
+    <button type="button" className="care-button care-button--quiet care-manage-link" onClick={onManage}>
+      <Settings2 size={16} aria-hidden="true" />Gestionar atención
+    </button>
+  </div>;
+}
+
+function CareProfileHeader({ profile, episode, onManage }) {
   return <header className="care-hero">
     <div className="care-hero__identity">
       {profile.avatar}
       <div className="min-w-0">
         <p className="care-overline">{profile.label}</p>
         <h2>{profile.name}</h2>
-        {active && <h3 className="care-badge care-badge--success">Tratamiento activo</h3>}
+        {episode && <h3 className="care-badge care-badge--success"><HeartPulse size={15} aria-hidden="true" />Tratamiento activo</h3>}
+        <p className="care-hero__link">
+          <Link2 size={16} aria-hidden="true" />
+          <span>{profile.status} · <time dateTime={profile.completedAt}>{profile.date}</time></span>
+        </p>
       </div>
     </div>
-    <div className="care-hero__meta">
-      <div className="care-hero__link">
-        <Link2 size={19} className="shrink-0" aria-hidden="true" />
-        <div><strong>{profile.status}</strong><time dateTime={profile.completedAt}>{profile.date}</time></div>
-      </div>
-      {onManage && <button type="button" className="care-button care-button--quiet care-manage-link" onClick={onManage}>Gestionar atención</button>}
-    </div>
+    {episode && <EpisodeMetadata episode={episode} onManage={onManage} />}
   </header>;
 }
 
@@ -173,7 +197,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   };
 
   const documents = <section aria-label="Documentos y atención" className="care-card space-y-4">
-    <h3 className="care-panel-heading"><FileCheck2 size={20} aria-hidden="true" /> Documentos y atención</h3>
+    <h3 className="care-panel-heading"><span className="care-panel-icon"><FileCheck2 size={22} aria-hidden="true" /></span> Documentos y atención</h3>
     <div className="care-documents">
       {documentsAvailable && <CareDisclosure label="Ver entrevista inicial" icon={ClipboardList} keepMounted>
         {professional && active ? <ActiveDocument id={item.id} /> : <CareInterview item={item}
@@ -198,7 +222,8 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   </section>;
 
   return <div className="care-episode">
-    <CareProfileHeader profile={profile} active={workspace} onManage={workspace ? () => selectView('documents', true, true) : null} />
+    <CareProfileHeader profile={profile} episode={workspace ? status : null}
+      onManage={workspace ? () => selectView('documents', true, true) : null} />
     {context}
     {workspace && <CareSectionNav group={sectionGroup} professional={professional} selected={navigation.view} onSelect={selectView} />}
     <div className={workspace ? '' : journey}>

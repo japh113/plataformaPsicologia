@@ -1,6 +1,8 @@
 const zone = 'America/Los_Angeles';
 const agendaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short' });
+const agendaClock = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const displayDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: 'UTC' });
+const displayShortDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'UTC' });
 const relative = new Intl.RelativeTimeFormat('es-MX', { numeric: 'always' });
 const dayMs = 86400000;
 
@@ -10,16 +12,42 @@ export function agendaDate(date) {
 
 export function elapsedSince(date, now = new Date()) {
   const today = agendaDay.format(now);
+  const { amount, unit } = wholeCivilPeriods(date, today);
+  if (unit === 'day' && amount <= 1) return amount === 1 ? 'ayer' : 'hoy';
+  return relative.format(-amount, unit);
+}
+
+function wholeCivilPeriods(date, today) {
   const days = Math.round((Date.parse(today) - Date.parse(date)) / dayMs);
-  if (days <= 1) return days === 1 ? 'ayer' : 'hoy';
-  if (days < 7) return relative.format(-days, 'day');
+  if (days < 7) return { amount: days, unit: 'day' };
   const [fromYear, fromMonth, fromDay] = date.split('-').map(Number);
   const [year, month, day] = today.split('-').map(Number);
   const endOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const months = (year - fromYear) * 12 + month - fromMonth - Number(day < Math.min(fromDay, endOfMonth));
   // Only count whole civil months and years, clamping the anniversary to
   // the last day of a shorter month.
-  if (months >= 12) return relative.format(-Math.floor(months / 12), 'year');
-  if (months > 0) return relative.format(-months, 'month');
-  return relative.format(-Math.floor(days / 7), 'week');
+  if (months >= 12) return { amount: Math.floor(months / 12), unit: 'year' };
+  if (months > 0) return { amount: months, unit: 'month' };
+  return { amount: Math.floor(days / 7), unit: 'week' };
+}
+
+export function episodeStartDisplay(startedAt, now = new Date()) {
+  if (typeof startedAt !== 'string' || !/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(startedAt)) return null;
+  const start = new Date(startedAt);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(now.getTime()) || start > now) return null;
+
+  const firstDay = agendaDay.format(start);
+  const today = agendaDay.format(now);
+  const date = displayShortDate.format(new Date(firstDay + 'T00:00:00Z'));
+  if (firstDay === today) return { date, duration: 'Iniciado hoy' };
+
+  // Complete a civil period at the local start time. Crossing midnight alone
+  // does not turn a recently started episode into a full day of treatment.
+  const elapsedThrough = agendaClock.format(now) < agendaClock.format(start)
+    ? new Date(Date.parse(today) - dayMs).toISOString().slice(0, 10) : today;
+  const { amount, unit } = wholeCivilPeriods(firstDay, elapsedThrough);
+  const duration = amount > 0
+    ? new Intl.NumberFormat('es-MX', { style: 'unit', unit, unitDisplay: 'long' }).format(amount)
+    : 'Menos de un día';
+  return { date, duration };
 }

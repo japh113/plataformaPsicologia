@@ -629,6 +629,10 @@ La dirección funcional guía cambios transversales en los [resultados previstos
 
 La primera iteración llevaba a secciones dentro de una página y aplicaba la paleta a la atención. La segunda mantiene el contexto al cambiar de vista, separa las notas de la cronología y extiende la identidad visual a la aplicación. La personalización permanece para evaluación en 4.5. [Primera iteración](../evidence/human-care-clinical/ficha-profesional-escritorio.png) · [Ficha actual](../evidence/human-care-clinical-v2/resumen-profesional-escritorio.png) · [Guía de la demo](../development.md#demo-del-expediente-activo)
 
+**Refinamiento final de 4.2 aprobado.** La cabecera de ambas fichas reúne iniciales, nombre, estado real con icono y fecha de vinculación. El detalle activo del episodio seleccionado presenta su activación real, duración y modalidad. Gestionar atención conserva su acceso contextual. La iconografía Lucide distingue mejor las secciones, las citas y los metadatos. [Contrato del expediente activo](../stage2a-identity-directory-intake.md#expediente-activo-de-sesión-por-episodio) · [Cabecera refinada](../evidence/expediente-cabecera/cabecera-profesional-escritorio.png)
+
+**Propuestas para evaluación posterior.** La consolidación de agenda evaluará la frecuencia terapéutica configurable de cada episodio, independiente de la recurrencia de reservas y de las sesiones realizadas. En 4.5 se evaluarán las fotografías opcionales y su relación con Mi cuenta, Configuración y apariencia. [Roadmap](roadmap.md#hito-4--continuidad-clínica-individual) · [Experiencia de los perfiles](roadmap.md#experiencia-de-los-perfiles)
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.

@@ -718,6 +718,13 @@ async function main() {
     await button(nav(patient), 'Mi atención').click();
     await button(patient, 'Ver atención').click();
     await conclude(steps(), '09:00', 2);
+    for (const page of [professional, patient]) {
+      const metadata = page.locator('.care-hero__meta');
+      await metadata.getByText('Episodio actual', { exact: true }).waitFor();
+      await metadata.getByText('Individual', { exact: true }).waitFor();
+      await metadata.getByText(/^(Iniciado hoy|Menos de un día)$/).waitFor();
+      assert.equal(await metadata.locator('time[datetime]').count(), 1);
+    }
     await button(professional, 'Completar cita').click();
     await appointmentRow(statusBox(professional), '09:00', 'Completada').waitFor();
     const day = offset => new Date(Date.now() + offset*86400000).toISOString().slice(0,10);

@@ -20,7 +20,7 @@ const tones = { completed: ' care-badge--success', cancelled: ' care-badge--dang
 
 function PanelHeading({ icon, children }) {
   const Icon = icon;
-  return <h3 className="care-panel-heading"><span className="care-panel-icon"><Icon size={17} aria-hidden="true" /></span>{children}</h3>;
+  return <h3 className="care-panel-heading"><span className="care-panel-icon"><Icon size={22} strokeWidth={1.8} aria-hidden="true" /></span>{children}</h3>;
 }
 
 function Sessions({ appointments, assignmentId, disabled, onAgendaChange, onOpen, timeline, notes = false }) {

@@ -597,6 +597,7 @@ BEGIN
        (slot.id IS NULL OR (slot.status='completed' AND consent.version='fictional-continuing-treatment-v1')))
     || CASE WHEN live THEN jsonb_build_object('workspace',workspace) ELSE '{}'::jsonb END
     || CASE WHEN live AND p->'includeActivity'='true'::jsonb THEN jsonb_build_object(
+      'episodeStartedAt',e.started_at,'episodeModality',e.modality,
       'upcoming',public.consultation_history_page(e.id,actor,actor_is_patient,true,stamp,'{"view":"upcoming","limit":3}'),
       'recent',public.consultation_history_page(e.id,actor,actor_is_patient,true,stamp,'{"view":"recent","limit":4}'))
       ELSE '{}'::jsonb END

@@ -1,7 +1,7 @@
-import { CalendarDays, FileText, FolderOpen, LayoutDashboard } from 'lucide-react';
+import { CalendarDays, ClipboardList, FileText, FolderOpen } from 'lucide-react';
 
 const sections = [
-  ['summary', 'Resumen', LayoutDashboard],
+  ['summary', 'Resumen', ClipboardList],
   ['notes', 'Notas', FileText],
   ['appointments', 'Citas', CalendarDays],
   ['documents', 'Documentos', FolderOpen],
@@ -31,7 +31,7 @@ export default function CareSectionNav({ group, professional, selected, onSelect
           role="tab" type="button" aria-controls={group + '-' + view} aria-selected={view === selected}
           tabIndex={view === selected ? 0 : -1} onKeyDown={event => moveFocus(event, index)}
           onClick={() => onSelect(view, false)}>
-          <Icon size={17} aria-hidden="true" /> {label}
+          <Icon size={21} strokeWidth={1.8} aria-hidden="true" /> {label}
         </button>;
       })}
     </div>

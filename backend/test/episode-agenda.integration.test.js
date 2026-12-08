@@ -520,9 +520,6 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       const other = await prepare('bp6', 'bq5');
       await client.query(`INSERT INTO psychologist_availability_blocks(psychologist_user_id,weekday,start_time,end_time)
         SELECT 'bp6',day,time '08:00',time '18:00' FROM generate_series(0,6) day`);
-      const otherTreatment = await accept(other, await declare(other));
-      await expectOk(other.psy,other,'activate',{ consentId:otherTreatment.consentId });
-      const otherFirst = await completed(other,'15:00');
       const acceptedBefore = await accept(e, await declare(e));
       await expectOk(e.psy,e,'activate',{ consentId:acceptedBefore.consentId });
       const originalId = await completed(e,'13:00');
@@ -533,6 +530,28 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal((await migrate(client,settings)).status,'already-applied');
       assert.equal((await client.query('SELECT count(*)::int n FROM psicopanel_schema_migrations')).rows[0].n,26);
       const target = '/admissions/consultations/' + e.id;
+      const noEpisodeMetadata = data => {
+        assert.equal(Object.hasOwn(data,'episodeStartedAt'),false);
+        assert.equal(Object.hasOwn(data,'episodeModality'),false);
+      };
+      for (const who of [other.psy,other.pac]) noEpisodeMetadata(await ownStatus(who,other));
+      const otherTreatment = await accept(other, await declare(other));
+      await expectOk(other.psy,other,'activate',{ consentId:otherTreatment.consentId });
+      const otherFirst = await completed(other,'15:00');
+      for (const episode of [e,other]) {
+        const { rows:[row] } = await client.query(
+          'SELECT started_at,modality FROM clinical_episodes WHERE id=$1',[episode.episodeId]);
+        for (const who of [episode.psy,episode.pac]) {
+          const detail = await ownStatus(who,episode);
+          assert.equal(new Date(detail.episodeStartedAt).toISOString(),row.started_at.toISOString());
+          assert.equal(detail.episodeModality,row.modality);
+        }
+      }
+      for (const who of [other.psy,'bq1','bil-support']) {
+        const denied = await http(who,target);
+        assert.equal(denied.status,404);
+        assert.doesNotMatch(JSON.stringify(denied.body),/episodeStartedAt|episodeModality/);
+      }
       const doc = (id, who = e.psy, token) => http(who,target+'/documentation?appointmentId='+id,undefined,'GET',token);
       const original = await doc(originalId);
       assert.equal(original.status,200,JSON.stringify(original.body));
@@ -573,6 +592,7 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       const professionalList = await http(e.psy,'/admissions/consultations');
       assert.equal(professionalList.status,200,JSON.stringify(professionalList.body));
       assert.deepEqual(professionalList.body.data.find(row=>row.id===e.id).workspace,details.workspace);
+      professionalList.body.data.forEach(noEpisodeMetadata);
 
       const content = { evolution:'Cambios ficticios', interventions:'',observations:'',plan:'' };
       const write = (op,id,expectedRevision,fields=content,operationId=randomUUID()) => consult(e.psy,e,op,{
@@ -670,6 +690,7 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
         const response=await http(e.pac,path);
         assert.equal(response.status,200);
         assert.doesNotMatch(JSON.stringify(response.body),/documentation|finalized|draft|addenda|Campos ficticios|Original previo ficticio/);
+        if (path !== target) assert.doesNotMatch(JSON.stringify(response.body),/episodeStartedAt|episodeModality/);
       }
 
       const revoke = () => consult(e.psy,e,'revoke-admission',{assignmentVersion:details.admissionVersion});
@@ -690,6 +711,15 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal(resolution.resolutionOnly,true);
       assert.deepEqual(resolution.appointments.map(slot=>slot.id),[future]);
       assert.equal(Object.hasOwn(resolution,'workspace'),false);
+      noEpisodeMetadata(resolution);
+      const patientRevoked = await http(e.pac,target);
+      assert.ok([200,404].includes(patientRevoked.status));
+      if (patientRevoked.status===200) assert.equal(patientRevoked.body.data.status,'withdrawn');
+      assert.doesNotMatch(JSON.stringify(patientRevoked.body),/episodeStartedAt|episodeModality/);
+      const patientRetained = await http(e.pac,target+'/history');
+      assert.equal(patientRetained.status,200);
+      assert.ok(patientRetained.body.data.appointments.length>0);
+      assert.doesNotMatch(JSON.stringify(patientRetained.body),/episodeStartedAt|episodeModality/);
       assert.equal((await http(e.psy,target+'/history')).status,404);
       assert.equal((await doc(firstDraft)).status,404);
       assert.equal((await add(operationId)).status,404);
