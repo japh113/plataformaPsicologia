@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
 import { ClipboardList, FileCheck2, Settings2, UsersRound } from 'lucide-react';
+import CareSectionNav from './CareSectionNav';
 import { CareDisclosure } from './CareDisclosure';
 import { useCareAction } from './useCareAction';
 import { useCareRead } from './useCareRead';
@@ -14,12 +15,12 @@ const defaultTemplate = 'fictional-initial-interview-v1';
 const contextRefreshGapMs = 4000;
 
 function ReadMessage({ read, loadingText }) {
-  if (read.error) return <p role="alert">{read.error}</p>;
-  return read.loading && !read.data ? <p role="status">{loadingText}</p> : null;
+  if (read.error) return <p role="alert" className="care-feedback care-feedback--danger">{read.error}</p>;
+  return read.loading && !read.data ? <p role="status" className="care-feedback care-loading">{loadingText}</p> : null;
 }
 
 function JourneyProgress({ progress }) {
-  return <section aria-label="Progreso de atención" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+  return <section aria-label="Progreso de atención" className="care-card">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-base font-bold text-slate-950">Progreso de atención</h3>
       <span className="text-sm font-medium text-slate-600">{progress.closed ? 'Acciones restringidas'
@@ -49,14 +50,14 @@ function JourneyProgress({ progress }) {
   </section>;
 }
 
-function NextStep({ progress, professional, children, treatment }) {
+function NextStep({ progress, professional, children, treatment, sectionId }) {
   const mine = progress.owner === (professional ? 'professional' : 'patient');
   const label = progress.closed ? 'Acciones restringidas' : progress.unavailable ? 'Estado pendiente de confirmar'
     : progress.owner ? mine ? careActionLabel(progress, professional) : professional ? 'En espera del paciente' : 'En espera de tu profesional' : 'Estado de atención';
   return <section aria-label={treatment ? 'Espacio de atención' : 'Siguiente paso'}
-    className={treatment ? 'min-w-0' : 'min-w-0 rounded-2xl border border-teal-200 bg-teal-50 p-4 sm:p-5'}>
+    id={sectionId} tabIndex={sectionId ? -1 : undefined} className={treatment ? 'min-w-0 care-anchor' : 'care-card care-card--next'}>
     {!treatment && <>
-      <p className="text-sm font-semibold text-teal-900">{label}</p>
+      <p className="care-overline">{label}</p>
       <h3 className="mt-1 text-xl font-bold tracking-tight text-slate-950">{progress.stage}</h3>
       <p role="status" className="mt-1 text-sm leading-relaxed text-slate-700">{progress.next}</p>
     </>}
@@ -109,6 +110,7 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
 }
 
 function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview }) {
+  const sectionGroup = useId();
   const [admissionRevision, setAdmissionRevision] = useState(0);
   const [consultationState, setConsultationState] = useState(null);
   const [consultationFailed, setConsultationFailed] = useState(false);
@@ -137,8 +139,10 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   };
 
   return <div className="space-y-5">
+    {workspace && <CareSectionNav group={sectionGroup} />}
     <div className={workspace ? '' : journey}>
-      <NextStep progress={progress} professional={professional} treatment={workspace}>
+      <NextStep progress={progress} professional={professional} treatment={workspace}
+        sectionId={workspace ? sectionGroup + '-summary' : undefined}>
         {interviewAction && <CareInterview item={item} professional={professional} completed={completed}
           consultation={status} onChange={restoreState} panel="action" />}
         {!interviewAction && !completed && item.state === 'accepted' && (item.reviewState === 'correction_requested' || (!professional && item.latestSubmission > 1))
@@ -146,7 +150,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
             onChange={restoreState} panel="clarification" />}
         {consultation && <ConsultationDetail assignmentId={item.id} professional={professional} onRefresh={onChange}
           revision={admissionRevision} assignmentVersion={item.version} onDetail={onConsultation} onUnavailable={onConsultationError} contextual
-          managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview} />}
+          managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview} activityId={sectionGroup + '-activity'} />}
       </NextStep>
       {!workspace && <JourneyProgress progress={progress} />}
     </div>
@@ -155,9 +159,10 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
         overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
           && (record.historicalOnly || record.status === 'withdrawn'))) &&
       <RetainedEpisodeHistory assignmentId={item.id} onChange={onChange} />}
-    <section aria-label="Documentos y atención" className="space-y-3">
-      <h3 className="text-lg font-bold text-slate-950">Documentos y atención</h3>
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+    <section aria-label="Documentos y atención" id={workspace ? sectionGroup + '-documents' : undefined}
+      tabIndex={workspace ? -1 : undefined} className="care-card care-anchor space-y-3">
+      <h3 className="care-panel-heading"><FileCheck2 size={20} aria-hidden="true" /> Documentos y atención</h3>
+      <div className="care-documents">
         {documentsAvailable && <CareDisclosure label="Ver entrevista inicial" icon={ClipboardList} keepMounted>
           {professional && active ? <ActiveDocument id={item.id} /> : <CareInterview item={item}
             professional={professional} completed={completed} consultation={status} onChange={restoreState} panel="documents" />}
@@ -244,7 +249,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
     {admissions.error && <button type="button" className={secondary} onClick={onChange}>Reintentar consulta de atención</button>}
     {!invalid && episodes.length > 1 && <div>
       <label htmlFor={episodeLabel} className="block font-semibold">Selecciona la atención que quieres abrir</label>
-      <select id={episodeLabel} className={secondary + ' block w-full'} value={selected?.episodeId ?? ''} onChange={event => setSelection(event.target.value)}>
+      <select id={episodeLabel} className="care-control mt-1" value={selected?.episodeId ?? ''} onChange={event => setSelection(event.target.value)}>
         <option value="">Elige una atención</option>
         {[[current, 'Atenciones actuales'], [history, 'Historial de atenciones']].map(([items, label]) => items.length > 0 &&
           <optgroup key={label} label={label}>

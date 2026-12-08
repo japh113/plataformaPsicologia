@@ -12,6 +12,8 @@ Corte del **7 de diciembre de 2026**. `origin/main` verificado en [`4360e0153540
 
 **Valoración funcional favorable del propietario.** La prueba manual del recorrido ficticio no identificó defectos funcionales que exigieran cambios en ese corte. La ausencia inicial de horarios se debió a la falta de disponibilidad configurada en la cuenta profesional ficticia.
 
+**Hito 4.2 en [Draft #95](https://github.com/japh113/plataformaPsicologia/pull/95).** El propietario realizó la prueba manual funcional del HEAD `9a57ef2834df83dca8d6da71e12832612b61f121` con resultado favorable. Ese corte obtuvo [CI 7/7 y seis artifacts](https://github.com/japh113/plataformaPsicologia/actions/runs/47917908835) y [tres análisis CodeQL](https://github.com/japh113/plataformaPsicologia/actions/runs/47917904274), con el check independiente aprobado. El mismo Draft incorpora la [evolución visual aprobada](product/decisions.md#human-care-clinical). La evaluación visual del propietario, la CI del nuevo HEAD y la auditoría independiente siguen pendientes.
+
 **2A parcial.** #29 y #88 están cerrados como completados. #31 sigue abierto y parcialmente satisfecho. [#80](https://github.com/japh113/plataformaPsicologia/issues/80) conserva riesgo de disponibilidad aceptado temporalmente en desarrollo. La declaración del propietario y RN-28/ADR-018 sustentan el carácter ficticio y desechable de los datos de ensayo.
 
 ## Capacidades y fronteras actuales

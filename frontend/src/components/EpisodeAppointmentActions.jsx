@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { SensitiveAction } from './CareDisclosure';
 
-const secondary = 'min-h-11 rounded-lg border border-indigo-200 bg-white px-3 text-sm font-semibold text-indigo-800 disabled:opacity-50';
+const secondary = 'care-appointment-action min-h-11 rounded-lg border border-indigo-200 bg-white px-3 text-sm font-semibold text-indigo-800 disabled:opacity-50';
 
 export function EpisodeAppointmentActions({ appointment, assignmentId, onChange, disabled }) {
   const pending = useRef(null);

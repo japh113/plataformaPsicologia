@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
-import { primaryButton as primary, secondaryButton as secondary } from './CareInterview';
+import { Check, ClipboardPenLine, FileCheck2, Paperclip } from 'lucide-react';
+import { agendaDate } from './episodeWorkspaceDates';
 
 const fields = [
   ['evolution', 'Evolución del paciente'],
@@ -10,13 +11,20 @@ const fields = [
 ];
 const emptyFields = Object.fromEntries(fields.map(([key]) => [key, '']));
 const localStamp = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles' });
-const textarea = 'mt-1 block min-h-24 w-full rounded-lg border border-slate-300 p-2 font-normal';
+const primary = 'care-button care-button--primary';
+const secondary = 'care-button';
+const editorLabel = {
+  pending: 'Nueva nota privada',
+  draft: 'Borrador privado',
+  finalized: 'Original incorporado',
+  original: 'Registro anterior',
+};
 
 function Narrative({ content }) {
-  return <dl className="grid gap-4">
+  return <dl className="care-editor__narrative">
     {fields.filter(([key]) => content[key]?.trim()).map(([key, label]) => <div key={key}>
       <dt className="font-semibold">{label}</dt>
-      <dd className="whitespace-pre-wrap break-words">{content[key]}</dd>
+      <dd>{content[key]}</dd>
     </div>)}
   </dl>;
 }
@@ -137,24 +145,34 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
   const editable = ['pending', 'draft'].includes(note?.state);
   const changed = fields.some(([key]) => draft[key] !== (note?.fields?.[key] ?? ''));
   const locked = busy || Boolean(uncertain) || conflict;
+  const close = () => {
+    dialog.current.close();
+    onClose();
+  };
 
-  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose(); }}
-    aria-labelledby={title} className="max-h-[92dvh] w-[min(44rem,calc(100%-1rem))] overflow-auto rounded-2xl p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/60">
-    <header className="sticky top-0 flex flex-wrap items-center justify-between gap-3 border-b bg-white px-5 py-4">
-      <div><h3 id={title} className="text-lg font-bold">Documentación de la sesión</h3>
-        <p className="text-sm text-slate-600">{appointment.date} · {appointment.time} · Hora de Los Ángeles</p></div>
-      <button type="button" className={secondary} onClick={onClose}>Cerrar</button>
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); close(); }}
+    aria-labelledby={title} className="care-dialog care-editor">
+    <header className="care-editor__header">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="care-panel-icon"><ClipboardPenLine size={17} aria-hidden="true" /></span>
+        <div className="min-w-0 space-y-1.5">
+          <h3 id={title}>Documentación de la sesión</h3>
+          <p className="text-sm care-muted">{agendaDate(appointment.date)} · {appointment.time} · Hora de Los Ángeles</p>
+          {note && <span className={'care-badge' + (note.state === 'finalized' ? ' care-badge--success' : '')}>{editorLabel[note.state]}</span>}
+        </div>
+      </div>
+      <button type="button" className={secondary + ' care-button--quiet'} onClick={close}>Cerrar</button>
     </header>
-    <div className="space-y-4 px-5 py-4">
-      {message && <p role="status" className="text-teal-800">{message}</p>}
-      {error && <p role="alert" className="text-rose-800">{error}</p>}
-      {busy && <p role="status">{note ? 'Procesando…' : 'Consultando documentación…'}</p>}
+    <div className="care-editor__body">
+      {message && <p role="status" className="care-feedback care-feedback--success flex items-center gap-2"><Check size={17} aria-hidden="true" /> {message}</p>}
+      {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
+      {busy && <p role="status" className="care-feedback care-loading">{note ? 'Procesando…' : 'Consultando documentación…'}</p>}
       {!busy && !note && !denied && <button type="button" className={secondary} onClick={() => void load()}>Consultar de nuevo</button>}
       {uncertain && <>
         <p>El resultado está por confirmar. Puedes consultar el resultado con la misma operación.</p>
         <button className={primary} disabled={busy} onClick={() => void write(uncertain.operation, null, uncertain.payload)}>Confirmar resultado</button>
       </>}
-      {conflict && <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+      {conflict && <section className="space-y-3 care-feedback care-feedback--warn">
         <h4 className="font-bold">La sesión se actualizó en otro lugar</h4>
         {!compared && <button className={secondary} disabled={busy} onClick={() => void load(true)}>Consultar versión vigente</button>}
         {compared && note?.fields && <><p>Versión guardada · revisión {note.revision}</p><Narrative content={note.fields} /></>}
@@ -168,59 +186,59 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
           }}>Revisar mis cambios</button>}
         </>}
       </section>}
-      {note?.state === 'original' && <section className="space-y-3">
-        <h4 className="font-bold">Original privado anterior</h4>
+      {note?.state === 'original' && <section className="care-card care-editor__narrative">
+        <h4 className="care-panel-heading"><FileCheck2 size={19} aria-hidden="true" /> Original privado anterior</h4>
         <p className="text-sm text-slate-600">Registro de la primera consulta · <time dateTime={note.recordedAt}>{localStamp.format(new Date(note.recordedAt))}</time></p>
         <p className="whitespace-pre-wrap break-words">{note.content}</p>
       </section>}
       {editable && !confirm && <>
-        <fieldset disabled={locked} className="space-y-3">
-          <legend className="mb-2 font-semibold">{note.state === 'draft' ? 'Borrador privado' : 'Nueva nota privada'}</legend>
-          {fields.map(([key, label]) => <label className="block text-sm font-semibold" key={key}>{label}
-            <textarea className={textarea} maxLength={4000} value={draft[key]}
+        <fieldset disabled={locked} className="care-editor__form">
+          <legend className="sr-only">{note.state === 'draft' ? 'Borrador privado' : 'Nueva nota privada'}</legend>
+          {fields.map(([key, label]) => <label className="care-editor__field" key={key}>{label}
+            <textarea className="care-control" maxLength={4000} value={draft[key]}
               onChange={event => setDraft(previous => ({ ...previous, [key]: event.target.value }))} />
           </label>)}
         </fieldset>
-        {changed && <p role="status" className="text-sm text-slate-600">Cambios sin guardar.</p>}
-        <div className="flex flex-wrap gap-2">
+        {changed && <p role="status" className="care-feedback care-feedback--warn">Cambios sin guardar.</p>}
+        <div className="care-editor__actions">
           <button className={primary} disabled={locked || (note.state === 'draft' && !changed)}
             onClick={() => void write('save-session-draft', { fields: draft })}>Guardar borrador</button>
           {note.state === 'draft' && <button className={secondary} disabled={locked || changed || !Object.values(draft).some(value => value.trim())}
             onClick={() => setConfirm(true)}>Revisar y finalizar</button>}
         </div>
       </>}
-      {editable && confirm && <section className="space-y-4">
+      {editable && confirm && <section className="care-card space-y-4">
         <h4 className="font-bold">Revisa el contenido que se incorporará</h4>
         <Narrative content={draft} />
         <p>Al finalizar, esta revisión quedará incorporada. Las correcciones posteriores se registrarán mediante adendas.</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="care-editor__actions">
           <button className={primary} disabled={locked} onClick={() => void write('finalize-session-note', { fields: draft })}>Finalizar esta revisión</button>
           <button className={secondary} disabled={busy || Boolean(uncertain)} onClick={() => setConfirm(false)}>Volver al borrador</button>
         </div>
       </section>}
       {note?.state === 'finalized' && <>
-        <section className="space-y-3">
-          <h4 className="font-bold">Nota finalizada</h4>
+        <section className="care-card space-y-3">
+          <h4 className="care-panel-heading"><FileCheck2 size={19} aria-hidden="true" /> Nota finalizada</h4>
           <p className="text-sm text-slate-600">Incorporada el <time dateTime={note.finalizedAt}>{localStamp.format(new Date(note.finalizedAt))}</time> · Hora de Los Ángeles</p>
           <Narrative content={note.fields} />
         </section>
         {note.addenda.length > 0 && <section className="space-y-3">
-          <h4 className="font-bold">Adendas</h4>
-          {note.addenda.map(addendum => <article className="space-y-1 rounded-lg border border-slate-200 p-3" key={addendum.id}>
+          <h4 className="care-panel-heading"><Paperclip size={18} aria-hidden="true" /> Adendas</h4>
+          {note.addenda.map(addendum => <article className="care-card care-editor__addendum space-y-1" key={addendum.id}>
             <h5 className="break-words font-semibold">{addendum.reason}</h5>
             <time className="text-sm text-slate-600" dateTime={addendum.recordedAt}>{localStamp.format(new Date(addendum.recordedAt))}</time>
             <p className="whitespace-pre-wrap break-words">{addendum.content}</p>
           </article>)}
         </section>}
-        <form onSubmit={event => { event.preventDefault(); void write('add-session-addendum', addition); }}>
+        <form className="care-card" onSubmit={event => { event.preventDefault(); void write('add-session-addendum', addition); }}>
           <fieldset disabled={locked} className="space-y-3">
             <legend className="font-semibold">Añadir una adenda privada</legend>
-            <label className="block text-sm font-semibold">Motivo
-              <input className="mt-1 block w-full rounded-lg border border-slate-300 p-2 font-normal" required maxLength={400} value={addition.reason}
+            <label className="care-editor__field">Motivo
+              <input className="care-control font-normal" required maxLength={400} value={addition.reason}
                 onChange={event => setAddition(previous => ({ ...previous, reason: event.target.value }))} />
             </label>
-            <label className="block text-sm font-semibold">Corrección o ampliación
-              <textarea className={textarea} required maxLength={4000} value={addition.content}
+            <label className="care-editor__field">Corrección o ampliación
+              <textarea className="care-control" required maxLength={4000} value={addition.content}
                 onChange={event => setAddition(previous => ({ ...previous, content: event.target.value }))} />
             </label>
             <button className={primary} disabled={!addition.reason.trim() || !addition.content.trim()}>Incorporar adenda</button>

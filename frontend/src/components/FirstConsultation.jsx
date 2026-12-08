@@ -36,7 +36,7 @@ function waitingForPatient(detail, professional) {
   return professional && !detail.consentAccepted && !detail.consentId;
 }
 
-export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview }) {
+export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview, activityId }) {
   const [read, setRead] = useState(null);
   const detail = read?.revision === revision && (assignmentVersion === undefined || read?.data.admissionVersion === assignmentVersion)
     ? read?.data : null;
@@ -203,8 +203,8 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     description="Retirarás la autorización de esta entrevista. Las acciones que dependan de ella dejan de estar disponibles y su documentación se conserva."
     disabled={busy} onConfirm={() => void submit('revoke-admission', { assignmentVersion: detail.admissionVersion })} />;
   return <section className="min-w-0 space-y-4" aria-label="Estado de la primera consulta">
-    {error && !(contextual && showBooking && professional && !uncertainBooking) && <p role="alert">{error}</p>}
-    {!detail && !error && <p role="status">Consultando el estado de la atención…</p>}
+    {error && !(contextual && showBooking && professional && !uncertainBooking) && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
+    {!detail && !error && <p role="status" className="care-feedback care-loading">Consultando el estado de la atención…</p>}
     {(!contextual || error) && <button type="button" className={field} disabled={busy} onClick={reload}>{contextual ? 'Reintentar consulta de atención' : 'Actualizar episodio'}</button>}
     {detail && <>
       {!contextual && <p>Episodio {detail.episodeId} · {detail.professionalName} · {statusLabels[detail.status]}</p>}
@@ -233,7 +233,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
       {uncertainBooking && <button className={button} type="button" disabled={busy}
         onClick={() => void submit('book', uncertainBooking)}>Confirmar resultado de la reserva</button>}
       {detail.workspace ? <EpisodeWorkspace detail={detail} path={path} professional={professional}
-        booking={showBooking && !uncertainBooking && bookingPanel} disabled={busy} onAgendaChange={updateAgenda}
+        booking={showBooking && !uncertainBooking && bookingPanel} activityId={activityId} disabled={busy} onAgendaChange={updateAgenda}
         onDocumentChange={(operation, appointmentId) => {
           if (operation !== 'add-session-addendum') {
             const documentation = operation === 'finalize-session-note' ? 'finalized' : 'draft';

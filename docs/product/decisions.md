@@ -617,6 +617,14 @@ El resumen distingue la próxima consulta, las próximas reservas, la actividad 
 
 La dirección funcional guía cambios transversales en los [resultados previstos del hito 4](roadmap.md#hito-4--continuidad-clínica-individual). El diseño visual definitivo, los patrones de navegación como las pestañas, las cantidades exactas de registros visibles y cualquier nueva autorización clínica requieren decisiones propias.
 
+#### Human Care Clinical
+
+**Dirección APROBADA por el propietario para la evolución visual del Draft #95.** La ficha profesional combina identidad y estado disponibles, navegación por secciones, indicadores de citas, acciones, cronología y documentos. Mis pacientes usa tarjetas compactas. Mi atención y su ficha priorizan el estado y los recursos propios. La incorporación conserva el siguiente paso, y el editor distingue la escritura, la revisión exacta y la lectura de la nota y sus adendas.
+
+**Aplicación en el Draft.** PsicoPanel conserva su identidad gráfica. La paleta cálida usa ciruela para las acciones, oliva para sesiones realizadas y estados confirmados, y tonos semánticos para advertencias y errores. La ficha utiliza iniciales y datos disponibles. Las secciones corresponden a capacidades vigentes. La navegación interna lleva el foco al contenido visible. El historial y la documentación mantienen su carga bajo demanda. Las transiciones de interacción usan 180 ms como referencia y respetan la preferencia de movimiento reducido. Los contenidos retirados por autorización salen de la vista inmediatamente. [Variables y estilos reutilizables](../../frontend/src/care.css)
+
+Para extender el diseño, usar las variables semánticas del ámbito de atención para superficie, contraste, foco y movimiento. Reutilizar el tratamiento de tarjetas, controles, cronologías y diálogos cuando la nueva función tenga consumidores reales. Comprobar jerarquía, navegación por teclado y contraste en el ancho móvil y de escritorio. La apariencia por usuario queda como evaluación futura de 4.5.
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.

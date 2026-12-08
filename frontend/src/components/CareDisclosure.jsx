@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide-react';
 export function CareDisclosure({ label, children, icon: Icon, caption, keepMounted = false }) {
   const [opened, setOpened] = useState(false);
   const [visited, setVisited] = useState(false);
-  return <details className="group min-w-0 rounded-xl border border-slate-200 bg-white"
+  return <details className="care-disclosure group min-w-0 rounded-xl border border-slate-200 bg-white"
     onToggle={event => {
       const open = event.currentTarget.open;
       setOpened(open);
@@ -27,10 +27,10 @@ export function SensitiveAction({ label, description, disabled, onConfirm }) {
   const trigger = useRef(null);
   const id = useId();
   return <>
-    <button ref={trigger} type="button" className="min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800 hover:bg-red-50 disabled:opacity-50"
+    <button ref={trigger} type="button" className="care-sensitive min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800 hover:bg-red-50 disabled:opacity-50"
       disabled={disabled} onClick={() => dialog.current.showModal()}>{label}</button>
     <dialog ref={dialog} aria-labelledby={id} aria-describedby={id + '-description'}
-      className="w-[min(28rem,calc(100%-2rem))] rounded-2xl p-5 text-slate-950 shadow-xl backdrop:bg-slate-950/55 sm:p-6"
+      className="care-dialog w-[min(28rem,calc(100%-2rem))] rounded-2xl p-5 text-slate-950 shadow-xl backdrop:bg-slate-950/55 sm:p-6"
       onClose={() => trigger.current?.focus()}>
       <h3 id={id} className="text-lg font-bold">{label}</h3>
       <p id={id + '-description'} className="mt-2 text-slate-700">{description}</p>

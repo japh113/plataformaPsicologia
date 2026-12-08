@@ -129,11 +129,11 @@ export default function FirstBooking({ date, setDate, busy, error, autoOpen, onA
   }, [autoOpen]);
 
   return <>
-    <button ref={trigger} type="button" className={primaryButton + ' inline-flex items-center gap-2'} disabled={busy} onClick={open}>
+    <button ref={trigger} type="button" className={primaryButton + ' care-booking-trigger inline-flex items-center gap-2'} disabled={busy} onClick={open}>
       <CalendarDays size={18} aria-hidden="true" /> {heading}
     </button>
     <dialog ref={dialog} aria-labelledby={title}
-      className="max-h-[94dvh] w-[min(65rem,calc(100%-1rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 text-slate-900 shadow-xl backdrop:bg-slate-950/55"
+      className="care-dialog max-h-[94dvh] w-[min(65rem,calc(100%-1rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 text-slate-900 shadow-xl backdrop:bg-slate-950/55"
       onClose={() => { setInitialDate(null); trigger.current?.focus(); }}>
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white p-4 sm:px-6">
         <h3 id={title} className="text-lg font-bold">{heading}</h3>

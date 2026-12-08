@@ -14,7 +14,7 @@ const summary = (page, title) => page.locator('summary').filter({ hasText: title
 
 async function screenshot(id, page) {
   const file = 'screenshots/' + id + '.png';
-  const showcase = /^(?:0[1-8]|1[1-8])-/.test(id);
+  const showcase = /^(?:0[1-8]|1[1-8]|2[0-3])-/.test(id);
   const viewport = page.viewportSize();
   const main = page.getByRole('main');
   const scroll = await main.evaluate(node => ({ top: node.scrollTop, height: node.scrollHeight, width: node.scrollWidth, client: node.clientWidth }));
@@ -416,9 +416,17 @@ async function main() {
       }
     };
     professional.on('request', countDocumentationRequests);
+    const sections = professional.getByRole('navigation', { name: 'Secciones de esta atención' });
+    const activity = sections.getByRole('link', { name: 'Citas y actividad' });
+    await activity.focus();
+    await professional.keyboard.press('Enter');
+    await professional.waitForFunction(() => document.activeElement?.id.endsWith('-activity'));
+    assert.equal(await activity.getAttribute('aria-current'), 'location');
+    assert.deepEqual(requests, []);
     await button(professional, 'Documentar sesión').click();
     const editor = professional.getByRole('dialog', { name: 'Documentación de la sesión' });
     await editor.getByLabel('Evolución del paciente').fill('Evolución ficticia reservada CARE03');
+    await screenshot('20-editor-escritorio', professional);
     await button(editor, 'Guardar borrador').click();
     await editor.getByText('Borrador guardado.').waitFor();
     const token = await professional.evaluate(() => localStorage.getItem('psicopanel_auth_token'));
@@ -707,7 +715,25 @@ async function main() {
     await reserve(day(8));
     assert.equal(await professional.getByRole('region', { name:'Próximas reservas' }).getByText('Cita de seguimiento · Pendiente',{ exact:true }).count(),2);
     await screenshot('17-continuidad-escritorio',professional);
+    await button(professional, 'Volver a Mis pacientes').click();
+    const professionalCard = professional.getByRole('article').filter({ has: heading(professional, 'bq5') });
+    await professionalCard.getByText('Última sesión', { exact: true }).waitFor();
+    await screenshot('21-mis-pacientes-escritorio', professional);
+    await button(professional, 'Abrir atención de bq5').click();
+    await statusBox(professional).getByText('Última sesión', { exact: true }).waitFor();
     selectedPage = patient;
+    await button(patient, 'Volver a Mi atención').click();
+    await patient.getByRole('article').getByText('Próxima consulta', { exact: true }).waitFor();
+    await screenshot('22-mi-atencion-movil', patient);
+    await button(patient, 'Ver atención').click();
+    await patient.emulateMedia({ reducedMotion: 'reduce' });
+    const documents = patient.getByRole('navigation', { name: 'Secciones de esta atención' }).getByRole('link', { name: 'Documentos' });
+    await documents.focus();
+    await patient.keyboard.press('Enter');
+    await patient.waitForFunction(() => document.activeElement?.id.endsWith('-documents'));
+    assert.equal(await documents.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration) <= 0.001), true);
+    assert.equal(await patient.getByText(/Última sesión|documentación pendiente|Documentar sesión/).count(), 0);
+    await screenshot('23-ficha-paciente-movil', patient);
     await button(nav(patient),'Mis citas').click();
     await patient.locator('main input[type=date]').first().fill(day(7));
     await button(patient,'Cancelar cita').click();

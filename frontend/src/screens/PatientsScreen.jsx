@@ -143,9 +143,9 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
       <div className={directory ? 'flex flex-wrap items-start justify-between gap-3' : undefined}>
         <div>
           <h2 id={directory?.headingId} ref={directory?.headingRef} tabIndex={directory ? -1 : undefined}
-            className="text-xl md:text-2xl font-bold text-gray-800">{isPsychologist ? 'Mis Pacientes' : 'Mi Seguimiento'}</h2>
-          <p className="text-sm md:text-base text-gray-500">
-            {isPsychologist ? 'Busca expedientes, prioriza riesgo y abre acciones rápidas.' : 'Consulta tu perfil, tu motivo de atención y tu progreso actual.'}
+            className={directory ? 'care-page-title' : 'text-xl md:text-2xl font-bold text-gray-800'}>{isPsychologist ? 'Mis Pacientes' : 'Mi Seguimiento'}</h2>
+          <p className={directory ? 'mt-2 text-sm care-muted' : 'text-sm md:text-base text-gray-500'}>
+            {directory ? 'Consulta tus atenciones y expedientes autorizados.' : isPsychologist ? 'Busca expedientes, prioriza riesgo y abre acciones rápidas.' : 'Consulta tu perfil, tu motivo de atención y tu progreso actual.'}
           </p>
         </div>
         {directory?.headerAction}
@@ -171,17 +171,17 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
         </section>
       )}
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 space-y-4">
+      <div className={directory ? 'space-y-5' : 'bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-5 space-y-4'}>
         {isPsychologist && (
-          <div className="flex flex-col md:flex-row gap-3">
-            <div className="relative flex-1">
+          <div className={directory ? 'care-toolbar flex flex-wrap items-center gap-3' : 'flex flex-col md:flex-row gap-3'}>
+            <div className={directory ? 'care-search' : 'relative flex-1'}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
               <input
                 value={query}
                 aria-label={directory ? 'Buscar atenciones y expedientes' : undefined}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar por nombre o motivo de consulta"
-                className="w-full pl-10 pr-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                placeholder={directory ? 'Buscar por nombre' : 'Buscar por nombre o motivo de consulta'}
+                className={directory ? 'care-control' : 'w-full pl-10 pr-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none'}
               />
             </div>
             {!directory && <>{recordFilters}</>}
@@ -192,17 +192,17 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
         {directory?.notice}
         {directory && <section aria-label="Atenciones por episodio" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-slate-900">Atenciones</h3>
-            <div role="group" aria-label="Filtrar atenciones" className="flex flex-wrap gap-2">
+            <h3 className="care-panel-heading">Atenciones</h3>
+            <div role="group" aria-label="Filtrar atenciones" className="care-filters flex flex-wrap gap-2">
               {[['all', 'Todos'], ['action', 'Requieren mi acción'], ['pre-care', 'Preatención'], ['active', 'En tratamiento']].map(([filter, label]) =>
                 <button key={filter} type="button" aria-pressed={careFilter === filter} onClick={() => setCareFilter(filter)}
-                  className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${careFilter === filter ? 'border-indigo-300 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{label}</button>)}
+                  className="care-button">{label}</button>)}
             </div>
           </div>
-          {filteredCare.map(row => <div key={row.id} className="rounded-xl border border-gray-200 bg-white p-4 hover:shadow-sm transition">
-            {row.content}
-          </div>)}
-          {!filteredCare.length && !directory.pendingUnknown && <p className="text-sm text-slate-600">No hay atenciones para esta selección.</p>}
+          {filteredCare.length > 0 && <div className="care-people">
+            {filteredCare.map(row => <div key={row.id} className="min-w-0">{row.content}</div>)}
+          </div>}
+          {!filteredCare.length && !directory.pendingUnknown && <p className="care-empty">No hay atenciones para esta selección.</p>}
         </section>}
         <section aria-label={directory ? 'Expedientes autorizados' : undefined} className="space-y-3">
           {directory && <div className="border-t border-slate-100 pt-4">
