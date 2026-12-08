@@ -625,6 +625,8 @@ La dirección funcional guía cambios transversales en los [resultados previstos
 
 Para extender el diseño, usar las variables semánticas del ámbito de atención para superficie, contraste, foco y movimiento. Reutilizar el tratamiento de tarjetas, controles, cronologías y diálogos cuando la nueva función tenga consumidores reales. Comprobar jerarquía, navegación por teclado y contraste en el ancho móvil y de escritorio. La apariencia por usuario queda como evaluación futura de 4.5.
 
+La ficha anterior reunía los indicadores en un resumen lineal. La cabecera y la navegación de la ficha actual dan acceso directo al resumen, la cronología y los documentos. La reserva y la última sesión ocupan el primer plano con un episodio de una sesión o con un historial extenso. [Ficha anterior](../evidence/expediente-episodio/ficha-escritorio.png) · [Ficha actual con una sesión](../evidence/human-care-clinical/ficha-una-sesion-escritorio.png) · [Capturas del ensayo](../evidence/human-care-clinical/) · [Guía de la demo](../development.md#demo-del-expediente-activo)
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.
