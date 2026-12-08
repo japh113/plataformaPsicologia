@@ -137,7 +137,7 @@ export default function AdmissionsScreen({currentUser}){
     try{const response=await apiRequest('/admissions/'+op,{method:'POST',body:JSON.stringify({...payload,confirmed:true,operationId:operations.current.get(key)})});operations.current.delete(key);if(op==='prepare'){setEpisode(response.data.episodeId);setPrepareConfirmed(false);}else{setSelectedMode(op==='assign-directed'?'directed':'');setSelected(response.data.id);setEpisode('');setAssignConfirmed(false);}await refresh();}
     catch(e){if(e.status&&e.status<500)operations.current.delete(key);setError(e.message);}finally{setBusy(false);}
   };
-  return <section className="mx-auto max-w-4xl space-y-5" aria-label="Admisiones individuales">
+  return <section className="app-layout-reading space-y-5" aria-label="Admisiones individuales">
     <h1 className="text-2xl font-bold">Admisiones individuales</h1>
     {import.meta.env?.VITE_FIRST_CONSULTATION_ENABLED==='true' && (
       <button className={style} type="button" onClick={() => setConsultation(value => !value)}>

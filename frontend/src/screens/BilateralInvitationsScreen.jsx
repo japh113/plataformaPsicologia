@@ -1,5 +1,6 @@
 import '../care.css';
 import AppointmentWorkspaceSummary from '../components/AppointmentWorkspaceSummary';
+import CareTreatmentBadge from '../components/CareTreatmentBadge';
 import PublicCareRequests from '../components/PublicCareRequests';
 import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import {publicCareRequestsEnabled} from '../api/careRequests';
@@ -339,13 +340,16 @@ function PatientCareCard({ name, stage, audience, children, linkStatus = 'Vincul
       <Avatar name={name} attention />
       <div className="min-w-0 flex-1">
         <h3>{name}</h3>
-        <p className={'mt-1 care-badge' + (inTreatment && stage?.phase === 'active' ? ' care-badge--success' : '')}>{stage?.stage ?? linkStatus}</p>
-        {inTreatment && stage?.phase !== 'active' && <p className="mt-1 text-xs care-muted">Tratamiento activo</p>}
+        {inTreatment && stage?.phase === 'active'
+          ? <CareTreatmentBadge>{stage.stage}</CareTreatmentBadge>
+          : <p className="mt-1 care-badge">{stage?.stage ?? linkStatus}</p>}
+        {inTreatment && stage?.phase !== 'active' && <CareTreatmentBadge />}
       </div>
     </div>
     {stage?.workspace && <>
       <AppointmentWorkspaceSummary summary={stage.workspace} professional={audience === 'professional'} />
       {audience === 'professional' && stage.workspace.documentationPending > 0 && <p className="care-badge care-badge--warn">
+        <ClipboardList size={14} aria-hidden="true" />
         {stage.workspace.documentationPending === 1 ? '1 sesión por documentar' : stage.workspace.documentationPending + ' sesiones por documentar'}
       </p>}
     </>}
@@ -394,7 +398,7 @@ function LinkedPatients({ onAgreement, onLegacy, overview }) {
     </div>
     <ErrorMessage error={linked.error || admissions?.error || consultations?.error} />
     {linked.loading && !patients && <p role="status">Consultando pacientes vinculados…</p>}
-    {patients && (visible.length ? <ul className="grid gap-3 sm:grid-cols-2">
+    {patients && (visible.length ? <ul className="app-card-grid--bounded">
       {visible.map(patient => <li key={patient.agreementId}>
         <PatientCareCard name={patient.displayName} stage={patient.stage} audience={overview ? 'professional' : null}>
           <button type="button" className="care-button care-button--quiet" aria-label={`Abrir atención de ${patient.displayName}`}
@@ -677,7 +681,7 @@ function Invitations({
         {showAdmission && <ErrorMessage error={overview?.links.error || admissions?.error || consultations?.error} />}
         {agreements && !currentAgreements?.length && (!patientOverview || (items && !actionable.length && !acceptedAwaitingAgreement)) &&
           <p className={card}>{patientOverview ? 'No tienes invitaciones por responder ni vinculaciones vigentes.' : 'No tienes vinculaciones vigentes.'}</p>}
-        <div className={patientOverview ? 'care-people' : 'grid gap-3 sm:grid-cols-2'}>
+        <div className={patientOverview ? 'app-card-grid--bounded' : 'grid gap-3 sm:grid-cols-2'}>
           {patientOverview && invitedCards}
           {currentAgreements?.map(({ agreement, episodes, stage }) => <PatientCareCard key={agreement.id} name={agreement.professionalName}
             stage={stage} inTreatment={episodes?.some(stage => stage.phase === 'active')} audience={showAdmission ? 'patient' : null} linkStatus={showAdmission ? 'Vinculación completada' : 'Acuerdo completado'}>
@@ -833,6 +837,7 @@ export default function BilateralInvitationsScreen({
   const home = professional ? 'Mis pacientes' : 'Mi atención';
   const directory = professional && page === 'linked' && unified;
   const themed = unified && ['linked', 'invitations', 'agreement'].includes(page);
+  const reading = ['invite', 'reference', 'detail'].includes(page);
   const invite = <button type="button" className={themed ? 'care-button care-button--primary' : primary} onClick={() => open('invite')}>
     <Plus size={20} aria-hidden="true" /> Invitar paciente
   </button>;
@@ -845,7 +850,7 @@ export default function BilateralInvitationsScreen({
     detail: 'Invitación de vinculación', agreement: showAdmission && unifiedCareEnabled ? 'Ficha de atención' : 'Acuerdo de vinculación',
   }[page] || home;
 
-  return <section aria-labelledby="bilateral-title" className={`space-y-5 text-slate-700 sm:space-y-6 ${themed ? 'care-surface' : ''} ${subpage ? 'mx-auto ' + (themed ? 'max-w-7xl' : 'max-w-5xl') : ''}`}>
+  return <section aria-labelledby="bilateral-title" className={`space-y-5 text-slate-700 sm:space-y-6 ${themed ? 'care-surface' : ''} ${reading ? 'app-layout-reading' : 'app-layout-wide'}`}>
     {subpage && <div>
       {pageTitle === 'Ficha de atención' && <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className="sr-only">{pageTitle}</h1>}
       <button type="button" className={themed ? 'care-button care-button--quiet' : link} onClick={onReturnCalendar ?? (() => open(professional ? 'linked' : 'invitations'))}>

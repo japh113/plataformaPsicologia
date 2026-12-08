@@ -724,6 +724,11 @@ async function main() {
       await metadata.getByText('Individual', { exact: true }).waitFor();
       await metadata.getByText(/^(Iniciado hoy|Menos de un día)$/).waitFor();
       assert.equal(await metadata.locator('time[datetime]').count(), 1);
+      assert.equal(await button(page.locator('.care-hero'), 'Gestionar atención').count(), 0);
+      assert.ok(await metadata.locator('.care-hero__fact').evaluateAll(facts => facts.every(fact => {
+        const center = element => { const rect = element.getBoundingClientRect(); return rect.top + rect.height / 2; };
+        return Math.abs(center(fact.querySelector('svg')) - center(fact.querySelector('dl'))) <= 1;
+      })));
     }
     await button(professional, 'Completar cita').click();
     await appointmentRow(statusBox(professional), '09:00', 'Completada').waitFor();

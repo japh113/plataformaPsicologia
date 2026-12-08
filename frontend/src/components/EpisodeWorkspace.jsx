@@ -168,7 +168,7 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
     {!navigation && <CareSectionNav group={group} professional={professional} selected={selected}
       onSelect={onSelect} includeDocuments={false} />}
     <CareView group={group} name="summary" selected={selected}>
-      {selected === 'summary' && <div className="care-workspace">
+      {selected === 'summary' && <div className="care-workspace care-workspace--overview" data-professional={professional}>
         <section aria-label="Resumen del tratamiento" className="care-workspace__summary" data-booking={Boolean(booking)}>
           <AppointmentWorkspaceSummary summary={detail.workspace} professional={professional} featured />
           {(booking || pendingDocumentation > 0) && <div className="care-card care-workspace__primary">
@@ -180,21 +180,19 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
             </button>}
           </div>}
         </section>
-        <div className="care-workspace__body" data-professional={professional}>
-          <div className="care-workspace">
-            <Upcoming detail={detail} properties={properties} onMore={() => onSelect('appointments')} />
-            {professional && <RecentNotes appointments={recent} onMore={() => onSelect('notes')}
-              onOpen={setAppointment} disabled={disabled} />}
-          </div>
-          <section className="care-card space-y-2">
-            <div className="care-panel-header">
-              <PanelHeading icon={History}>Cronología de sesiones</PanelHeading>
-              <button type="button" className="care-text-action" onClick={() => onSelect('appointments')}>Ver historial <ArrowRight size={15} aria-hidden="true" /></button>
-            </div>
-            {recent.length ? <Sessions {...properties} timeline appointments={recent} />
-              : <p className="care-empty">{detail.recent ? 'Aún no hay actividad.' : 'Actividad por confirmar.'}</p>}
-          </section>
+        <div className="care-workspace care-workspace__activity">
+          <Upcoming detail={detail} properties={properties} onMore={() => onSelect('appointments')} />
+          {professional && <RecentNotes appointments={recent} onMore={() => onSelect('notes')}
+            onOpen={setAppointment} disabled={disabled} />}
         </div>
+        <section className="care-card care-workspace__timeline space-y-2">
+          <div className="care-panel-header">
+            <PanelHeading icon={History}>Cronología de sesiones</PanelHeading>
+            <button type="button" className="care-text-action" onClick={() => onSelect('appointments')}>Ver historial <ArrowRight size={15} aria-hidden="true" /></button>
+          </div>
+          {recent.length ? <Sessions {...properties} timeline appointments={recent} />
+            : <p className="care-empty">{detail.recent ? 'Aún no hay actividad.' : 'Actividad por confirmar.'}</p>}
+        </section>
       </div>}
     </CareView>
     {professional && <CareView group={group} name="notes" selected={selected}>

@@ -19,7 +19,9 @@ export function CareDisclosure({ label, children, icon: Icon, caption, keepMount
       </span>
       <ChevronDown size={18} aria-hidden="true" className="shrink-0 text-slate-500 group-open:rotate-180" />
     </summary>
-    <div className="space-y-3 border-t border-slate-100 px-4 py-4">{(opened || (keepMounted && visited)) && children}</div>
+    <div className="border-t border-slate-100 px-4 py-4">
+      {(opened || (keepMounted && visited)) && <div className="app-layout-reading care-disclosure__body space-y-3">{children}</div>}
+    </div>
   </details>;
 }
 

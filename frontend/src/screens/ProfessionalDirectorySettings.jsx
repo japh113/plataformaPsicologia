@@ -216,7 +216,7 @@ export default function ProfessionalDirectorySettings({name}) {
     ? 'Acreditación por revalidar' : profile?.pendingCredentialVersion && data.manualAccreditation
       ? 'Acreditación en revisión' : 'Acreditación requerida';
 
-  return <div className="mx-auto max-w-5xl space-y-5" aria-label="Perfil profesional privado">
+  return <div className="app-layout-reading space-y-5" aria-label="Perfil profesional privado">
     <header className="rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-100 via-indigo-50 to-white p-5 sm:p-8">
       <h1 className="text-sm font-semibold text-indigo-900">Mi perfil profesional</h1>
       <div className="mt-4 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">

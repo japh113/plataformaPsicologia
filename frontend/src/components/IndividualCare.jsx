@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
-import { CalendarDays, ClipboardList, FileCheck2, HeartPulse, Link2, Settings2, Target, UsersRound } from 'lucide-react';
+import { CalendarDays, ClipboardList, FileCheck2, Link2, Settings2, Target, UsersRound } from 'lucide-react';
+import CareTreatmentBadge from './CareTreatmentBadge';
 import CareSectionNav, { CareView } from './CareSectionNav';
 import { CareDisclosure } from './CareDisclosure';
 import { useCareAction } from './useCareAction';
@@ -110,65 +111,66 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function EpisodeMetadata({ episode, onManage }) {
+function EpisodeMetadata({ episode }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(timer);
   }, []);
   const start = episodeStartDisplay(episode.episodeStartedAt, now);
-  return <div className="care-hero__context">
-    <dl className="care-hero__meta">
-      <div className="care-hero__fact">
-        <dt><CalendarDays size={25} aria-hidden="true" />Episodio actual</dt>
+  return <div className="care-hero__meta">
+    <div className="care-hero__fact">
+      <CalendarDays size={25} aria-hidden="true" />
+      <dl>
+        <dt>Episodio actual</dt>
         <dd>{start ? <>Desde <time dateTime={episode.episodeStartedAt}>{start.date}</time></> : 'Fecha no disponible'}</dd>
         {start && <dd className="care-hero__duration">{start.duration}</dd>}
-      </div>
-      {episode.episodeModality === 'individual' && <div className="care-hero__fact">
-        <dt><Target size={25} aria-hidden="true" />Modalidad</dt>
+      </dl>
+    </div>
+    {episode.episodeModality === 'individual' && <div className="care-hero__fact">
+      <Target size={25} aria-hidden="true" />
+      <dl>
+        <dt>Modalidad</dt>
         <dd>Individual</dd>
-      </div>}
-    </dl>
-    <button type="button" className="care-button care-button--quiet care-manage-link" onClick={onManage}>
-      <Settings2 size={16} aria-hidden="true" />Gestionar atención
-    </button>
+      </dl>
+    </div>}
   </div>;
 }
 
-function CareProfileHeader({ profile, episode, onManage }) {
+function CareProfileHeader({ profile, episode }) {
   return <header className="care-hero">
     <div className="care-hero__identity">
       {profile.avatar}
       <div className="min-w-0">
         <p className="care-overline">{profile.label}</p>
         <h2>{profile.name}</h2>
-        {episode && <h3 className="care-badge care-badge--success"><HeartPulse size={15} aria-hidden="true" />Tratamiento activo</h3>}
+        {episode && <CareTreatmentBadge as="h3" />}
         <p className="care-hero__link">
           <Link2 size={16} aria-hidden="true" />
           <span>{profile.status} · <time dateTime={profile.completedAt}>{profile.date}</time></span>
         </p>
       </div>
     </div>
-    {episode && <EpisodeMetadata episode={episode} onManage={onManage} />}
+    {episode && <EpisodeMetadata episode={episode} />}
   </header>;
 }
 
 function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview, profile, context }) {
   const sectionGroup = useId();
-  const [navigation, setNavigation] = useState({ view: 'summary', management: 0 });
+  const [view, setView] = useState('summary');
   const [managementOpen, setManagementOpen] = useState(false);
   const focusPanel = useRef(null);
-  const selectView = (view, fromContent = true, management = false) => {
-    focusPanel.current = fromContent ? view : null;
-    if (management || view !== 'documents') setManagementOpen(management);
-    setNavigation(previous => ({ view, management: management ? previous.management + 1 : 0 }));
+  const selectView = (next, fromContent = true) => {
+    focusPanel.current = fromContent ? next : null;
+    if (next !== 'documents') setManagementOpen(false);
+    setView(next);
   };
   useEffect(() => {
-    if (focusPanel.current === navigation.view) {
-      document.getElementById(sectionGroup + '-' + navigation.view)?.focus();
+    if (focusPanel.current === view) {
+      document.getElementById(sectionGroup + '-' + view)?.focus();
       focusPanel.current = null;
     }
-  }, [navigation, sectionGroup]);
+  }, [view, sectionGroup]);
   const [admissionRevision, setAdmissionRevision] = useState(0);
   const [consultationState, setConsultationState] = useState(null);
   const [consultationFailed, setConsultationFailed] = useState(false);
@@ -210,7 +212,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
         <div ref={setTreatmentTermsTarget} className="space-y-2" />
       </CareDisclosure>
     </div>
-    <CareDisclosure key={workspace ? navigation.management : 0} label="Gestionar atención"
+    <CareDisclosure label="Gestionar atención"
       caption="Retirar consentimientos o terminar la vinculación" icon={Settings2} initialOpen={managementOpen} onOpenChange={setManagementOpen}>
       {!completed && item.state !== 'revoked' && <CareInterview item={item} professional={professional} completed={completed}
         consultation={status} onChange={restoreState} panel="management" />}
@@ -222,10 +224,9 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   </section>;
 
   return <div className="care-episode">
-    <CareProfileHeader profile={profile} episode={workspace ? status : null}
-      onManage={workspace ? () => selectView('documents', true, true) : null} />
+    <CareProfileHeader profile={profile} episode={workspace ? status : null} />
     {context}
-    {workspace && <CareSectionNav group={sectionGroup} professional={professional} selected={navigation.view} onSelect={selectView} />}
+    {workspace && <CareSectionNav group={sectionGroup} professional={professional} selected={view} onSelect={selectView} />}
     <div className={workspace ? '' : journey}>
       <NextStep progress={progress} professional={professional} treatment={workspace}>
         {interviewAction && <CareInterview item={item} professional={professional} completed={completed}
@@ -236,7 +237,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
         {consultation && <ConsultationDetail assignmentId={item.id} professional={professional} onRefresh={onChange}
           revision={admissionRevision} assignmentVersion={item.version} onDetail={onConsultation} onUnavailable={onConsultationError} contextual
           managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview}
-          workspaceNavigation={{ group: sectionGroup, selected: navigation.view, onSelect: selectView }} />}
+          workspaceNavigation={{ group: sectionGroup, selected: view, onSelect: selectView }} />}
       </NextStep>
       {!workspace && <JourneyProgress progress={progress} />}
     </div>
@@ -245,8 +246,8 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
         overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
           && (record.historicalOnly || record.status === 'withdrawn'))) &&
       <RetainedEpisodeHistory assignmentId={item.id} onChange={onChange} />}
-    {workspace ? <CareView group={sectionGroup} name="documents" selected={navigation.view}>
-      {navigation.view === 'documents' && documents}
+    {workspace ? <CareView group={sectionGroup} name="documents" selected={view}>
+      {view === 'documents' && documents}
     </CareView> : documents}
   </div>;
 }

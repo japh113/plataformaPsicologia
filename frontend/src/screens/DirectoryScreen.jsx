@@ -80,7 +80,7 @@ function DirectoryResults() {
     </div> : !result ? <p role="status" className="py-4 text-sm font-medium text-slate-700">Buscando perfiles…</p> :
       result.profiles.length ? <section aria-label="Resultados del directorio" className="space-y-4">
         <p role="status" className="text-sm font-semibold text-slate-700">{result.profiles.length} {result.profiles.length === 1 ? 'perfil' : 'perfiles'} en esta página</p>
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{result.profiles.map(profile=>
+        <ul className="app-card-grid--bounded">{result.profiles.map(profile=>
           <li className="min-w-0" key={profile.publicId}><ProfessionalCard profile={profile}/></li>)}</ul>
       </section> : <div className="space-y-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-slate-700">
         <p role="status" className="font-semibold">{Object.keys(defaultFilters).some(key=>key!=='page' && filters[key])
@@ -127,13 +127,13 @@ export default function DirectoryScreen({id}) {
     <title>{id ? 'Perfil profesional · PsicoPanel' : 'Directorio profesional · PsicoPanel'}</title>
     <meta name="robots" content="noindex, nofollow"/>
     <header className="border-b border-slate-200 bg-white">
-      <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6" aria-label="Navegación principal">
+      <nav className="app-layout-inset flex flex-wrap items-center justify-between gap-3 py-3" aria-label="Navegación principal">
         <a href="/directorio" aria-label="PsicoPanel, directorio profesional" className="rounded focus-visible:outline-indigo-700"><PsicoPanelBrand/></a>
         <a href="/" className={secondary}>Acceder a PsicoPanel</a>
       </nav>
     </header>
-    <main className="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-5 sm:px-6 sm:pt-8">
-      {id ? <DirectoryDetail id={id}/> : <DirectoryResults/>}
+    <main className="app-layout-wide app-layout-inset space-y-5 pb-12 pt-5 sm:pt-8">
+      {id ? <div className="app-layout-reading space-y-5"><DirectoryDetail id={id}/></div> : <DirectoryResults/>}
     </main>
   </div>;
 }

@@ -530,8 +530,8 @@ export default function LoginScreen({
   const ActiveIcon = activeTabMeta.icon;
 
   return (
-    <div className="app-login min-h-screen flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-6xl grid lg:grid-cols-[1.15fr_0.95fr] gap-6">
+    <div className="app-login app-layout-inset min-h-screen flex items-center justify-center py-8">
+      <div className="app-layout-auth grid lg:grid-cols-[1.15fr_0.95fr] gap-6">
         <section className="app-login-intro hidden lg:flex flex-col justify-between rounded-[28px] border border-slate-200 p-10 shadow-sm">
           <div>
             <PsicoPanelBrand />

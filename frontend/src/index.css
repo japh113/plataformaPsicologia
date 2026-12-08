@@ -39,6 +39,10 @@
     --sage-900: 48 61 33;
     --sage-950: 33 46 23;
     --app-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --app-gutter: clamp(1rem, 1.6vw, 2rem);
+    --app-reading-width: 64rem;
+    --app-editor-width: 48rem;
+    --app-auth-width: 72rem;
     --app-time: 185ms;
     --app-shift: cubic-bezier(.2, .75, .3, 1);
     --app-primary: linear-gradient(170deg, rgb(var(--plum-500)), rgb(var(--plum-800)));
@@ -60,7 +64,27 @@
 @layer components {
   .app-sidebar { background: linear-gradient(165deg, rgb(var(--paper)), rgb(var(--warm-100))); }
   .app-main { background: rgb(var(--warm-50)); }
-  .app-main-content { width: 100%; max-width: 106rem; margin-inline: auto; }
+  .app-layout-wide { width: 100%; min-width: 0; }
+  .app-layout-inset { padding-inline: var(--app-gutter); }
+  .app-layout-reading, .app-layout-auth { width: 100%; min-width: 0; margin-inline: auto; }
+  .app-layout-reading { max-inline-size: var(--app-reading-width); }
+  .app-layout-auth { max-inline-size: var(--app-auth-width); }
+  .app-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--app-card-min, 17rem)), 1fr));
+    gap: var(--app-card-gap, 1rem);
+    min-width: 0;
+  }
+  .app-card-grid--bounded {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--app-card-gap, 1rem);
+  }
+  .app-card-grid--bounded > * {
+    flex: 1 1 min(100%, var(--app-card-min, 20rem));
+    min-width: 0;
+    max-inline-size: var(--app-card-max, 32rem);
+  }
   .app-brand { width: 10.8rem; height: auto; object-fit: contain; object-position: left; }
   .app-login { background: linear-gradient(135deg, rgb(var(--warm-50)), rgb(var(--plum-50)), rgb(var(--warm-50))); }
   .app-login-intro { background: linear-gradient(155deg, rgb(var(--paper)), rgb(var(--plum-100))); }

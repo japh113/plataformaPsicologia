@@ -1866,16 +1866,17 @@ export default function App({onRestrictedSession}) {
           clinicalUnknown, clinicalError: errorCarga || (clinicalAccess.current.denied ? 'No pudimos confirmar el acceso a los expedientes.' : ''),
           onRefreshClinical: () => cargarDatos({ recheckAccess: true }) }} />;
     }
-    if (patientCare && vistaActiva === 'account') return <>
+    if (patientCare && vistaActiva === 'account') return <div className="app-layout-reading">
       {returnProfessional && <a className="mb-4 inline-flex rounded-lg border border-indigo-200 bg-white px-4 py-2.5 font-semibold text-indigo-800"
         href={'/directorio/' + returnProfessional}>Volver al perfil profesional</a>}
       <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />
       <button type="button" onClick={handleLogout} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700 md:hidden">
         Cerrar sesión
       </button>
-    </>;
+    </div>;
     if(vistaActiva==='professional-profile' && currentUser?.role==='psychologist')return directoryEnabled
-      ? <ProfessionalDirectorySettings name={currentUser.fullName}/> : <ProfessionalProfileScreen/>;
+      ? <ProfessionalDirectorySettings name={currentUser.fullName}/>
+      : <div className="app-layout-reading"><ProfessionalProfileScreen /></div>;
     if(vistaActiva==='professional-reviews' && ['admin','superadmin'].includes(currentUser?.role))return <ProfessionalReviewScreen/>;
     const composedCalendar = vistaActiva === 'appointments' && firstAppointments !== null;
     const legacyCalendarUnknown = composedCalendar && (cargandoDatos || Boolean(errorCarga) || clinicalAccess.current.denied);
@@ -2169,7 +2170,7 @@ export default function App({onRestrictedSession}) {
         <header className="shrink-0 border-b border-gray-200 bg-white px-4 py-3 md:hidden">
           <PsicoPanelBrand />
         </header>
-        <div className="app-main-content p-4 pb-24 md:p-6">
+        <div className="app-layout-wide app-layout-inset pb-24 pt-4 md:py-6">
           {currentUser?.role === 'patient' && !patientCare && <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />}
           {vistaActiva === 'dashboard' && <PublicCareRequestNotice professional={isPsychologist}
             count={requestNavigation.count} onOpen={requestNavigation.openRequests}/>}

@@ -199,7 +199,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
                   className="care-button">{label}</button>)}
             </div>
           </div>
-          {filteredCare.length > 0 && <div className="care-people">
+          {filteredCare.length > 0 && <div className="app-card-grid--bounded">
             {filteredCare.map(row => <div key={row.id} className="min-w-0">{row.content}</div>)}
           </div>}
           {!filteredCare.length && !directory.pendingUnknown && <p className="care-empty">No hay atenciones para esta selección.</p>}
