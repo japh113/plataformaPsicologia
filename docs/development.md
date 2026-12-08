@@ -198,9 +198,11 @@ Abrir la URL de loopback que imprime el wrapper y usar `Episode-Demo-Only-284!` 
 | Cuenta | Recorrido |
 | --- | --- |
 | `bp1@bilateral.invalid` y `bq1@bilateral.invalid` | Entrevista propuesta y siguiente acción de incorporación. |
-| `bp4@bilateral.invalid` | En Mis pacientes abrir bq5. Revisar próximas reservas, última sesión, primera cita por documentar, borrador y nota finalizada con adenda. Abrir el historial, filtrar citas completadas y avanzar por las páginas. En la ficha de bq6, revisar ausencia de próximas citas y la última sesión de hace unos meses. |
-| `bq5@bilateral.invalid` y `bq6@bilateral.invalid` | En Mi atención revisar citas, historial propio y documentos de incorporación autorizados. |
+| `bp4@bilateral.invalid` | En Mis pacientes abrir bq5. Revisar Resumen y luego abrir Notas para localizar una sesión pendiente, un borrador y una nota finalizada con adenda. En Citas, filtrar por completadas, avanzar de página, cambiar a otra pestaña y volver. Abrir Documentos para consultar la vinculación y localizar Gestionar atención. En la ficha de bq6, comprobar la última sesión y la ausencia de reservas próximas. |
+| `bq5@bilateral.invalid` y `bq6@bilateral.invalid` | En Mi atención abrir la ficha y recorrer Resumen, Citas y Documentos. Revisar citas propias y documentos de incorporación autorizados. |
 
 Para comprobar la concurrencia, abrir el mismo borrador con bp4 en dos navegadores, guardar una edición en el primero e intentar guardar en el segundo. Usar la consulta de la versión vigente antes de decidir sobre el cambio local. Cerrar los navegadores y ejecutar el comando `cleanup` con el UUID exacto impreso por esa ejecución. El wrapper verifica la propiedad del proyecto antes de retirar sus recursos.
 
-[Ficha profesional en escritorio](evidence/expediente-episodio/ficha-escritorio.png) · [Nota finalizada y adenda](evidence/expediente-episodio/nota-escritorio.png) · [Mi atención en móvil](evidence/expediente-episodio/atencion-movil.png)
+Para probar las transiciones, alternar entre Resumen, Notas y Citas y observar el indicador y la entrada de la vista. Con teclado, usar flechas para recorrer las pestañas y Enter o Espacio para abrirlas. Abrir y cerrar un panel de Documentos y el editor de una sesión. Repetir con la preferencia de movimiento reducido activada.
+
+[Ficha profesional en escritorio](evidence/human-care-clinical-v2/resumen-profesional-escritorio.png) · [Ficha con una sesión](evidence/human-care-clinical-v2/resumen-una-sesion-escritorio.png) · [Nota finalizada y adenda](evidence/human-care-clinical-v2/nota-con-adenda-escritorio.png) · [Mi atención en móvil](evidence/human-care-clinical-v2/mi-atencion-movil.png) · [Capturas](evidence/human-care-clinical-v2/)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
-import { ClipboardList, FileCheck2, Settings2, UsersRound } from 'lucide-react';
-import CareSectionNav from './CareSectionNav';
+import { ClipboardList, FileCheck2, Link2, Settings2, UsersRound } from 'lucide-react';
+import CareSectionNav, { CareView } from './CareSectionNav';
 import { CareDisclosure } from './CareDisclosure';
 import { useCareAction } from './useCareAction';
 import { useCareRead } from './useCareRead';
@@ -50,12 +50,12 @@ function JourneyProgress({ progress }) {
   </section>;
 }
 
-function NextStep({ progress, professional, children, treatment, sectionId }) {
+function NextStep({ progress, professional, children, treatment }) {
   const mine = progress.owner === (professional ? 'professional' : 'patient');
   const label = progress.closed ? 'Acciones restringidas' : progress.unavailable ? 'Estado pendiente de confirmar'
     : progress.owner ? mine ? careActionLabel(progress, professional) : professional ? 'En espera del paciente' : 'En espera de tu profesional' : 'Estado de atención';
   return <section aria-label={treatment ? 'Espacio de atención' : 'Siguiente paso'}
-    id={sectionId} tabIndex={sectionId ? -1 : undefined} className={treatment ? 'min-w-0 care-anchor' : 'care-card care-card--next'}>
+    className={treatment ? 'min-w-0' : 'care-card care-card--next'}>
     {!treatment && <>
       <p className="care-overline">{label}</p>
       <h3 className="mt-1 text-xl font-bold tracking-tight text-slate-950">{progress.stage}</h3>
@@ -109,8 +109,42 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview }) {
+function CareProfileHeader({ profile, active, onManage }) {
+  return <header className="care-hero">
+    <div className="care-hero__identity">
+      {profile.avatar}
+      <div className="min-w-0">
+        <p className="care-overline">{profile.label}</p>
+        <h2>{profile.name}</h2>
+        {active && <h3 className="care-badge care-badge--success">Tratamiento activo</h3>}
+      </div>
+    </div>
+    <div className="care-hero__meta">
+      <div className="care-hero__link">
+        <Link2 size={19} className="shrink-0" aria-hidden="true" />
+        <div><strong>{profile.status}</strong><time dateTime={profile.completedAt}>{profile.date}</time></div>
+      </div>
+      {onManage && <button type="button" className="care-button care-button--quiet care-manage-link" onClick={onManage}>Gestionar atención</button>}
+    </div>
+  </header>;
+}
+
+function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview, profile, context }) {
   const sectionGroup = useId();
+  const [navigation, setNavigation] = useState({ view: 'summary', management: 0 });
+  const [managementOpen, setManagementOpen] = useState(false);
+  const focusPanel = useRef(null);
+  const selectView = (view, fromContent = true, management = false) => {
+    focusPanel.current = fromContent ? view : null;
+    if (management || view !== 'documents') setManagementOpen(management);
+    setNavigation(previous => ({ view, management: management ? previous.management + 1 : 0 }));
+  };
+  useEffect(() => {
+    if (focusPanel.current === navigation.view) {
+      document.getElementById(sectionGroup + '-' + navigation.view)?.focus();
+      focusPanel.current = null;
+    }
+  }, [navigation, sectionGroup]);
   const [admissionRevision, setAdmissionRevision] = useState(0);
   const [consultationState, setConsultationState] = useState(null);
   const [consultationFailed, setConsultationFailed] = useState(false);
@@ -138,11 +172,37 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
     return restoreState();
   };
 
-  return <div className="space-y-5">
-    {workspace && <CareSectionNav group={sectionGroup} />}
+  const documents = <section aria-label="Documentos y atención" className="care-card space-y-4">
+    <h3 className="care-panel-heading"><FileCheck2 size={20} aria-hidden="true" /> Documentos y atención</h3>
+    <div className="care-documents">
+      {documentsAvailable && <CareDisclosure label="Ver entrevista inicial" icon={ClipboardList} keepMounted>
+        {professional && active ? <ActiveDocument id={item.id} /> : <CareInterview item={item}
+          professional={professional} completed={completed} consultation={status} onChange={restoreState} panel="documents" />}
+      </CareDisclosure>}
+      <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
+      <CareDisclosure label="Consultar consentimientos" icon={FileCheck2}>
+        {(!professional || !completed) && <CareInterview item={item} professional={professional} completed={completed}
+          consultation={status} onChange={restoreState} panel="terms" />}
+        <div ref={setTreatmentTermsTarget} className="space-y-2" />
+      </CareDisclosure>
+    </div>
+    <CareDisclosure key={workspace ? navigation.management : 0} label="Gestionar atención"
+      caption="Retirar consentimientos o terminar la vinculación" icon={Settings2} initialOpen={managementOpen} onOpenChange={setManagementOpen}>
+      {!completed && item.state !== 'revoked' && <CareInterview item={item} professional={professional} completed={completed}
+        consultation={status} onChange={restoreState} panel="management" />}
+      <div ref={setManagementTarget} />
+      {!professional && firstConsultationEnabled && <TreatmentWithdrawals revision={admissionRevision + item.version}
+        onWithdraw={restoreAfterWithdrawal} assignment={item} contextual />}
+      {manageAgreement}
+    </CareDisclosure>
+  </section>;
+
+  return <div className="care-episode">
+    <CareProfileHeader profile={profile} active={workspace} onManage={workspace ? () => selectView('documents', true, true) : null} />
+    {context}
+    {workspace && <CareSectionNav group={sectionGroup} professional={professional} selected={navigation.view} onSelect={selectView} />}
     <div className={workspace ? '' : journey}>
-      <NextStep progress={progress} professional={professional} treatment={workspace}
-        sectionId={workspace ? sectionGroup + '-summary' : undefined}>
+      <NextStep progress={progress} professional={professional} treatment={workspace}>
         {interviewAction && <CareInterview item={item} professional={professional} completed={completed}
           consultation={status} onChange={restoreState} panel="action" />}
         {!interviewAction && !completed && item.state === 'accepted' && (item.reviewState === 'correction_requested' || (!professional && item.latestSubmission > 1))
@@ -150,7 +210,8 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
             onChange={restoreState} panel="clarification" />}
         {consultation && <ConsultationDetail assignmentId={item.id} professional={professional} onRefresh={onChange}
           revision={admissionRevision} assignmentVersion={item.version} onDetail={onConsultation} onUnavailable={onConsultationError} contextual
-          managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview} activityId={sectionGroup + '-activity'} />}
+          managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview}
+          workspaceNavigation={{ group: sectionGroup, selected: navigation.view, onSelect: selectView }} />}
       </NextStep>
       {!workspace && <JourneyProgress progress={progress} />}
     </div>
@@ -159,34 +220,13 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
         overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
           && (record.historicalOnly || record.status === 'withdrawn'))) &&
       <RetainedEpisodeHistory assignmentId={item.id} onChange={onChange} />}
-    <section aria-label="Documentos y atención" id={workspace ? sectionGroup + '-documents' : undefined}
-      tabIndex={workspace ? -1 : undefined} className="care-card care-anchor space-y-3">
-      <h3 className="care-panel-heading"><FileCheck2 size={20} aria-hidden="true" /> Documentos y atención</h3>
-      <div className="care-documents">
-        {documentsAvailable && <CareDisclosure label="Ver entrevista inicial" icon={ClipboardList} keepMounted>
-          {professional && active ? <ActiveDocument id={item.id} /> : <CareInterview item={item}
-            professional={professional} completed={completed} consultation={status} onChange={restoreState} panel="documents" />}
-        </CareDisclosure>}
-        <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
-        <CareDisclosure label="Consultar consentimientos" icon={FileCheck2}>
-          {(!professional || !completed) && <CareInterview item={item} professional={professional} completed={completed}
-            consultation={status} onChange={restoreState} panel="terms" />}
-          <div ref={setTreatmentTermsTarget} className="space-y-2" />
-        </CareDisclosure>
-        <CareDisclosure label="Gestionar atención" caption="Retirar consentimientos o terminar la vinculación" icon={Settings2}>
-          {!completed && item.state !== 'revoked' && <CareInterview item={item} professional={professional} completed={completed}
-            consultation={status} onChange={restoreState} panel="management" />}
-          <div ref={setManagementTarget} />
-          {!professional && firstConsultationEnabled && <TreatmentWithdrawals revision={admissionRevision + item.version}
-            onWithdraw={restoreAfterWithdrawal} assignment={item} contextual />}
-          {manageAgreement}
-        </CareDisclosure>
-      </div>
-    </section>
+    {workspace ? <CareView group={sectionGroup} name="documents" selected={navigation.view}>
+      {navigation.view === 'documents' && documents}
+    </CareView> : documents}
   </div>;
 }
 
-export default function IndividualCare({ agreement, professional, manageAgreement, agreementTerms, initialEpisode, overview }) {
+export default function IndividualCare({ agreement, professional, manageAgreement, agreementTerms, initialEpisode, overview, profile }) {
   const admissions = useCareRead(
     professional && agreement.status !== 'completed' ? null : '/admissions/care-context', agreement.id
   );
@@ -244,7 +284,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const unassignedProgress = readyToStart && careChecklist({}, null, professional, 'disabled');
   const agreementLabel = agreement.origin === 'public_request' ? 'Solicitud y vinculación' : 'Invitación y vinculación';
 
-  return <section aria-label="Atención individual" className="space-y-4">
+  const context = <>
     <ReadMessage read={admissions} loadingText="Consultando la atención…" />
     {admissions.error && <button type="button" className={secondary} onClick={onChange}>Reintentar consulta de atención</button>}
     {!invalid && episodes.length > 1 && <div>
@@ -261,12 +301,16 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
     </div>}
     {selection && !invalid && !selected && <p role="status">La atención seleccionada ya no está disponible.</p>}
     {selected && !isCurrent(selected) && <p className="text-sm font-semibold text-slate-700">Historial de atenciones</p>}
+  </>;
+  return <section aria-label="Atención individual" className="space-y-4">
+    {!selected?.id && <><CareProfileHeader profile={profile} />{context}</>}
     {unassignedProgress && <div className={journey}>
       <NextStep progress={unassignedProgress} professional={professional}>{canStart && start(selected || undefined)}</NextStep>
       <JourneyProgress progress={unassignedProgress} />
     </div>}
     {selected?.id ? <Episode key={selected.episodeId} item={selected} professional={professional} onChange={onChange}
-      manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} overview={overview} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
+      manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} overview={overview}
+      profile={profile} context={context} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
       <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
       {manageAgreement && <CareDisclosure label="Gestionar atención" caption="Terminar la vinculación" icon={Settings2}>{manageAgreement}</CareDisclosure>}
     </div>}

@@ -33,10 +33,14 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
   const title = useId();
   const dialog = useRef(null);
   const pending = useRef(null);
+  const dismissing = useRef(false);
   const [note, setNote] = useState(null);
   const [draft, setDraft] = useState(emptyFields);
   const [addition, setAddition] = useState({ reason: '', content: '' });
   const [confirm, setConfirm] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepEditing = useRef(null);
+  const closeButton = useRef(null);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -84,6 +88,7 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
   };
   useEffect(() => {
     const element = dialog.current;
+    dismissing.current = false;
     element.showModal();
     const controller = new AbortController();
     pending.current = controller;
@@ -96,7 +101,7 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
         setDraft(data.fields ?? emptyFields);
       }).catch(failure => report(failure, signal)).finally(() => { if (!signal.aborted) setBusy(false); });
     });
-    return () => { pending.current?.abort(); element.close(); };
+    return () => { dismissing.current = false; pending.current?.abort(); element.close(); };
   }, [readPath]);
 
   const write = async (operation, data, retry = null) => {
@@ -146,11 +151,38 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
   const changed = fields.some(([key]) => draft[key] !== (note?.fields?.[key] ?? ''));
   const locked = busy || Boolean(uncertain) || conflict;
   const close = () => {
-    dialog.current.close();
-    onClose();
+    const element = dialog.current;
+    if (!element.open) return;
+    pending.current?.abort();
+    dismissing.current = true;
+    element.close();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onClose();
+      return;
+    }
+    // Remove the closed dialog after the supported CSS exit, without delaying
+    // cancellation, focus restoration, or removal on loss of authorization.
+    const exit = element.getAnimations().filter(animation => animation.effect.target === element);
+    void Promise.allSettled(exit.map(animation => animation.finished)).then(() => {
+      if (dismissing.current) onClose();
+    });
   };
 
-  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); close(); }}
+  useEffect(() => {
+    if (confirmDiscard) keepEditing.current?.focus();
+  }, [confirmDiscard]);
+
+  const requestClose = () => {
+    if (confirmDiscard) {
+      setConfirmDiscard(false);
+      closeButton.current?.focus();
+    } else if (changed || addition.reason || addition.content || uncertain) {
+      setConfirmDiscard(true);
+    } else {
+      close();
+    }
+  };
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); requestClose(); }}
     aria-labelledby={title} className="care-dialog care-editor">
     <header className="care-editor__header">
       <div className="flex min-w-0 items-start gap-3">
@@ -161,9 +193,18 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
           {note && <span className={'care-badge' + (note.state === 'finalized' ? ' care-badge--success' : '')}>{editorLabel[note.state]}</span>}
         </div>
       </div>
-      <button type="button" className={secondary + ' care-button--quiet'} onClick={close}>Cerrar</button>
+      <button ref={closeButton} type="button" className={secondary + ' care-button--quiet'} onClick={requestClose}>Cerrar</button>
     </header>
     <div className="care-editor__body">
+      {confirmDiscard && <section className="care-feedback care-feedback--warn space-y-3"
+        aria-labelledby={title + '-discard'}>
+        <h4 id={title + '-discard'} className="font-bold">¿Cerrar la documentación?</h4>
+        <p>{uncertain ? 'Queda una operación pendiente de confirmar.' : 'Se perderán las modificaciones que no se hayan guardado.'}</p>
+        <div className="flex flex-wrap gap-2">
+          <button ref={keepEditing} type="button" className={secondary} onClick={requestClose}>Seguir en la documentación</button>
+          <button type="button" className={secondary + ' care-button--danger'} onClick={close}>Cerrar de todos modos</button>
+        </div>
+      </section>}
       {message && <p role="status" className="care-feedback care-feedback--success flex items-center gap-2"><Check size={17} aria-hidden="true" /> {message}</p>}
       {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
       {busy && <p role="status" className="care-feedback care-loading">{note ? 'Procesando…' : 'Consultando documentación…'}</p>}

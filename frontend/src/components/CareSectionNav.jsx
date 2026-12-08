@@ -1,29 +1,46 @@
-import { useState } from 'react';
-import { CalendarDays, FolderOpen, LayoutDashboard } from 'lucide-react';
+import { CalendarDays, FileText, FolderOpen, LayoutDashboard } from 'lucide-react';
 
 const sections = [
   ['summary', 'Resumen', LayoutDashboard],
-  ['activity', 'Citas y actividad', CalendarDays],
+  ['notes', 'Notas', FileText],
+  ['appointments', 'Citas', CalendarDays],
   ['documents', 'Documentos', FolderOpen],
 ];
 
-export default function CareSectionNav({ group }) {
-  const [current, setCurrent] = useState('summary');
+export default function CareSectionNav({ group, professional, selected, onSelect, includeDocuments = true }) {
+  const views = sections.filter(([view]) => (professional || view !== 'notes') && (includeDocuments || view !== 'documents'));
+  const current = views.findIndex(([view]) => view === selected);
 
-  return <nav aria-label="Secciones de esta atención" className="care-nav">
-    {sections.map(([section, label, icon]) => {
-      const Icon = icon;
-      const id = group + '-' + section;
-      return <a key={section} href={'#' + id} aria-current={section === current ? 'location' : undefined} onClick={event => {
-        const target = document.getElementById(id);
-        if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        setCurrent(section);
-        target.focus({ preventScroll: true });
-        target.scrollIntoView({ block: 'start',
-          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-        });
-      }}><Icon size={17} aria-hidden="true" /> {label}</a>;
-    })}
-  </nav>;
+  function moveFocus(event, index) {
+    const last = views.length - 1;
+    const next = {
+      ArrowLeft: (index + last) % views.length, ArrowRight: (index + 1) % views.length,
+      Home: 0, End: last,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next]?.focus();
+  }
+
+  return <div className="care-nav">
+    <div className="care-nav__tabs" role="tablist" aria-label="Secciones de esta atención"
+      style={{ '--tab-count': views.length, '--tab-index': current }}>
+      {views.map(([view, label, icon], index) => {
+        const Icon = icon;
+        return <button key={view} id={group + '-tab-' + view}
+          role="tab" type="button" aria-controls={group + '-' + view} aria-selected={view === selected}
+          tabIndex={view === selected ? 0 : -1} onKeyDown={event => moveFocus(event, index)}
+          onClick={() => onSelect(view, false)}>
+          <Icon size={17} aria-hidden="true" /> {label}
+        </button>;
+      })}
+    </div>
+  </div>;
+}
+
+export function CareView({ group, name, selected, children }) {
+  return <section id={group + '-' + name} role="tabpanel" aria-labelledby={group + '-tab-' + name}
+    tabIndex={0} hidden={selected !== name} className="care-view">
+    {children}
+  </section>;
 }

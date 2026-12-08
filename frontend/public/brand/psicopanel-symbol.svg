@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="13 6 44 37" role="img" aria-labelledby="title">
+  <title id="title">Símbolo de PsicoPanel</title>
+  <defs>
+    <linearGradient id="plum" x1="16" y1="16" x2="35" y2="40" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ba91ae"/>
+      <stop offset="1" stop-color="#996697"/>
+    </linearGradient>
+    <linearGradient id="sage" x1="55" y1="10" x2="35" y2="40" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a2b8a9"/>
+      <stop offset="1" stop-color="#6d897b"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#plum)" d="M15.4 16.1c7.3.8 13.7 3.5 17 8.9 2.5 4.1 2.4 9.1 1.5 14.5-7 .1-13-3.2-16-9.2-2.2-4.5-2.6-9.7-2.5-14.2Z"/>
+  <path fill="url(#sage)" d="M54.5 8.6c.7 8.7-.1 15.6-4 21.2-3.8 5.4-9 8.4-15.6 9.6 1-4.4.9-8.3-.3-12.2-.1-9.5 8.1-16.2 19.9-18.6Z"/>
+</svg>

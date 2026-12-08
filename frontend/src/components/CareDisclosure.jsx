@@ -1,13 +1,14 @@
 import { useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-export function CareDisclosure({ label, children, icon: Icon, caption, keepMounted = false }) {
-  const [opened, setOpened] = useState(false);
-  const [visited, setVisited] = useState(false);
+export function CareDisclosure({ label, children, icon: Icon, caption, keepMounted = false, initialOpen = false, onOpenChange }) {
+  const [opened, setOpened] = useState(initialOpen);
+  const [visited, setVisited] = useState(initialOpen);
   return <details className="care-disclosure group min-w-0 rounded-xl border border-slate-200 bg-white"
-    onToggle={event => {
+    open={opened} onToggle={event => {
       const open = event.currentTarget.open;
       setOpened(open);
+      onOpenChange?.(open);
       if (open) setVisited(true);
     }}>
     <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700 [&::-webkit-details-marker]:hidden">

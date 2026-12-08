@@ -34,12 +34,21 @@ test('bilateral navigation is role-specific and requires the flag', async () => 
   }
 });
 
-test('desktop keeps the original wordmark and role-specific routes with either flag value', async () => {
-  const brandUrl = await componentUrl('PsicoPanelBrand', {});
+test('desktop uses the shared SVG wordmark and keeps role-specific routes with either flag value', async () => {
+  const brandUrl = await componentUrl('PsicoPanelBrand', { BASE_URL: '/' });
   const { default: Brand } = await import(brandUrl);
   const wordmark = renderToStaticMarkup(Brand());
-  assert.match(wordmark, /lucide-sparkles/);
-  assert.match(wordmark, /Psico<span class="text-indigo-600">Panel<\/span>/);
+  const sharedImage = /<img[^>]+src="\/brand\/psicopanel\.svg"[^>]+alt="PsicoPanel"/;
+  assert.match(wordmark, sharedImage);
+  const asset = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
+  const [lockup, symbol, favicon] = await Promise.all([
+    asset('brand/psicopanel.svg'), asset('brand/psicopanel-symbol.svg'), asset('favicon.svg'),
+  ]);
+  const leaves = svg => svg.match(/<path fill="url\(#[^"]+\)" d="[^"]+"\/>/g);
+  assert.equal(leaves(lockup).length, 2);
+  assert.deepEqual(leaves(lockup), leaves(symbol));
+  assert.deepEqual(leaves(symbol), leaves(favicon));
+  assert.equal((lockup.match(/<path d="/g) ?? []).length, 10);
   for (const enabled of ['true', 'false']) {
     const { default: Sidebar } = await import(await componentUrl('Sidebar', { VITE_BILATERAL_ENABLED: enabled }, {
       './PsicoPanelBrand': brandUrl,
@@ -47,7 +56,7 @@ test('desktop keeps the original wordmark and role-specific routes with either f
     }));
     for (const role of ['psychologist', 'patient', 'support', 'admin', 'superadmin']) {
       const html = renderToStaticMarkup(Sidebar({ currentUser: { role }, vistaActiva: 'dashboard' }));
-      assert.ok(html.includes(wordmark));
+      assert.match(html, sharedImage);
       const professional = enabled === 'true' && role === 'psychologist';
       assert.equal(html.includes('Mis pacientes'), professional);
       assert.equal(html.includes('Agenda'), professional);

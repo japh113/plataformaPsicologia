@@ -36,7 +36,7 @@ function waitingForPatient(detail, professional) {
   return professional && !detail.consentAccepted && !detail.consentId;
 }
 
-export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview, activityId }) {
+export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview, workspaceNavigation }) {
   const [read, setRead] = useState(null);
   const detail = read?.revision === revision && (assignmentVersion === undefined || read?.data.admissionVersion === assignmentVersion)
     ? read?.data : null;
@@ -232,8 +232,8 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
       </>}
       {uncertainBooking && <button className={button} type="button" disabled={busy}
         onClick={() => void submit('book', uncertainBooking)}>Confirmar resultado de la reserva</button>}
-      {detail.workspace ? <EpisodeWorkspace detail={detail} path={path} professional={professional}
-        booking={showBooking && !uncertainBooking && bookingPanel} activityId={activityId} disabled={busy} onAgendaChange={updateAgenda}
+      {detail.workspace ? <EpisodeWorkspace detail={detail} path={path} professional={professional} navigation={workspaceNavigation}
+        booking={showBooking && !uncertainBooking && bookingPanel} disabled={busy} onAgendaChange={updateAgenda}
         onDocumentChange={(operation, appointmentId) => {
           if (operation !== 'add-session-addendum') {
             const documentation = operation === 'finalize-session-note' ? 'finalized' : 'draft';

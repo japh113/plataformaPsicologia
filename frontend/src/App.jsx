@@ -2099,6 +2099,7 @@ export default function App({onRestrictedSession}) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
         <div className="rounded-3xl border border-slate-200 bg-white px-8 py-10 text-center shadow-lg">
+          <PsicoPanelBrand className="mx-auto mb-5" />
           <h1 className="text-2xl font-black text-slate-900">Verificando sesion</h1>
           <p className="mt-2 text-sm text-slate-500">Comprobando acceso seguro a PsicoPanel.</p>
         </div>
@@ -2131,7 +2132,7 @@ export default function App({onRestrictedSession}) {
     <div className="min-h-screen bg-gray-50 flex font-sans text-gray-900 relative">
       {uiFeedback && (
         <div className="pointer-events-none fixed inset-x-4 top-4 z-[70] flex justify-center md:justify-end">
-          <div className={`pointer-events-auto w-full max-w-md rounded-2xl border px-4 py-3 shadow-xl ${
+          <div className={`app-feedback pointer-events-auto w-full max-w-md rounded-2xl border px-4 py-3 shadow-xl ${
             uiFeedback.type === 'success'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
               : uiFeedback.type === 'warning'
@@ -2164,11 +2165,11 @@ export default function App({onRestrictedSession}) {
       <Sidebar currentUser={currentUser} onLogout={handleLogout} vistaActiva={vistaActiva} setVistaActiva={navigateFromMenu} pendingCount={actionCount} countActions={Boolean(unifiedScope)} />
       <MobileNav currentUser={currentUser} onLogout={handleLogout} vistaActiva={vistaActiva} setVistaActiva={navigateFromMenu} pendingCount={actionCount} countActions={Boolean(unifiedScope)} />
 
-      <main className="flex h-screen w-full min-w-0 flex-1 flex-col overflow-auto bg-slate-50">
+      <main className="app-main flex h-screen w-full min-w-0 flex-1 flex-col overflow-auto bg-slate-50">
         <header className="shrink-0 border-b border-gray-200 bg-white px-4 py-3 md:hidden">
           <PsicoPanelBrand />
         </header>
-        <div className="p-4 pb-24 md:p-8">
+        <div className="app-main-content p-4 pb-24 md:p-6">
           {currentUser?.role === 'patient' && !patientCare && <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />}
           {vistaActiva === 'dashboard' && <PublicCareRequestNotice professional={isPsychologist}
             count={requestNavigation.count} onOpen={requestNavigation.openRequests}/>}

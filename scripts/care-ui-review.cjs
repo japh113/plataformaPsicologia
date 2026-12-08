@@ -131,6 +131,8 @@ const appointmentRow = (scope, hour, status) => scope.locator('li').filter({
   hasText: new RegExp(' · ' + hour + '.* · ' + status),
 });
 const selector = page => label(page, 'Selecciona la atención que quieres abrir');
+const tab = (page, name) => page.getByRole('tablist', { name: 'Secciones de esta atención' })
+  .getByRole('tab', { name, exact: true });
 
 function steps() {
   const acts = [];
@@ -202,6 +204,7 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
   await appointmentRow(statusBox(patient), hour, 'Pendiente').waitFor({ timeout: 24000 });
   if (current === 'CARE02') {
     await screenshot('07-primera-cita', patient);
+    await tab(patient, 'Documentos').click();
     await summary(patient, /^Gestionar atención/).click();
     const withdrawal = button(patient, 'Retirar consentimiento de tratamiento');
     await withdrawal.waitFor();
@@ -213,7 +216,7 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
     const dialog = patient.getByRole('dialog', { name: 'Retirar consentimiento de tratamiento' });
     await dialog.waitFor();
     await patient.keyboard.press('Escape');
-    assert.equal(await dialog.isVisible(), false);
+    await dialog.waitFor({ state: 'hidden' });
     await patient.waitForFunction(() => document.activeElement?.textContent === 'Retirar consentimiento de tratamiento');
     assert.equal(await label(patient, 'Etapas completadas').count(), 0);
   }
@@ -400,8 +403,10 @@ async function main() {
 
   await scenario('CARE03', async () => {
     selectedPage = professional;
+    await tab(professional, 'Documentos').click();
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
+    await tab(professional, 'Resumen').click();
     const completed = professional.waitForResponse(response => response.url().endsWith('/complete')
       && response.request().method() === 'POST' && response.status() === 200);
     await button(professional, 'Completar cita').click();
@@ -416,16 +421,26 @@ async function main() {
       }
     };
     professional.on('request', countDocumentationRequests);
-    const sections = professional.getByRole('navigation', { name: 'Secciones de esta atención' });
-    const activity = sections.getByRole('link', { name: 'Citas y actividad' });
-    await activity.focus();
+    const overviewTab = tab(professional, 'Resumen');
+    const notesTab = tab(professional, 'Notas');
+    await overviewTab.focus();
+    await professional.keyboard.press('ArrowRight');
+    assert.equal(await notesTab.evaluate(node => node === document.activeElement), true);
+    assert.equal(await overviewTab.getAttribute('aria-selected'), 'true');
     await professional.keyboard.press('Enter');
-    await professional.waitForFunction(() => document.activeElement?.id.endsWith('-activity'));
-    assert.equal(await activity.getAttribute('aria-current'), 'location');
+    const notesPanel = professional.getByRole('tabpanel', { name: 'Notas' });
+    await notesPanel.waitFor();
+    assert.equal(await professional.getByRole('tabpanel').count(), 1);
+    assert.equal(await notesTab.getAttribute('aria-selected'), 'true');
     assert.deepEqual(requests, []);
     await button(professional, 'Documentar sesión').click();
     const editor = professional.getByRole('dialog', { name: 'Documentación de la sesión' });
-    await editor.getByLabel('Evolución del paciente').fill('Evolución ficticia reservada CARE03');
+    const evolution = editor.getByLabel('Evolución del paciente');
+    await evolution.fill('Evolución ficticia reservada CARE03');
+    await professional.keyboard.press('Escape');
+    await heading(editor, '¿Cerrar la documentación?').waitFor();
+    await button(editor, 'Seguir en la documentación').click();
+    assert.equal(await evolution.inputValue(), 'Evolución ficticia reservada CARE03');
     await screenshot('20-editor-escritorio', professional);
     await button(editor, 'Guardar borrador').click();
     await editor.getByText('Borrador guardado.').waitFor();
@@ -643,6 +658,7 @@ async function main() {
     const consentId = await conclude(flow, '11:00', 3, directedInterview.id);
     assert.ok(typeof consentId === 'string' && consentId.length > 0);
     flow.assertCount(10);
+    await tab(professional, 'Documentos').click();
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Declaración ficticia CARE04', { exact: true }).first().waitFor();
 
@@ -662,6 +678,7 @@ async function main() {
     });
     try {
       await selector(patient).selectOption(directedInterview.episodeId);
+      await tab(patient, 'Documentos').click();
       await summary(patient, /^Ver entrevista inicial$/).click();
       await timeout(enteredGate, 'No se inició la lectura del segundo episodio');
       await selector(patient).selectOption(selfInterview.episodeId);
@@ -669,10 +686,12 @@ async function main() {
       delivered();
       await patient.unrouteAll({ behavior: 'wait' });
     }
+    await tab(patient, 'Documentos').click();
     await summary(patient, /^Ver entrevista inicial$/).click();
     await patient.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
     assert.equal(await patient.getByText(/Declaración ficticia CARE04/).count(), 0);
     await selector(patient).selectOption(directedInterview.episodeId);
+    await tab(patient, 'Documentos').click();
     await summary(patient, /^Gestionar atención/).click();
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await button(patient, 'Retirar consentimiento de entrevista').click();
@@ -727,11 +746,13 @@ async function main() {
     await screenshot('22-mi-atencion-movil', patient);
     await button(patient, 'Ver atención').click();
     await patient.emulateMedia({ reducedMotion: 'reduce' });
-    const documents = patient.getByRole('navigation', { name: 'Secciones de esta atención' }).getByRole('link', { name: 'Documentos' });
+    const documents = tab(patient, 'Documentos');
     await documents.focus();
     await patient.keyboard.press('Enter');
-    await patient.waitForFunction(() => document.activeElement?.id.endsWith('-documents'));
+    await patient.getByRole('tabpanel', { name: 'Documentos' }).waitFor();
+    assert.equal(await documents.evaluate(node => node === document.activeElement), true);
     assert.equal(await documents.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration) <= 0.001), true);
+    assert.equal(await tab(patient, 'Notas').count(), 0);
     assert.equal(await patient.getByText(/Última sesión|documentación pendiente|Documentar sesión/).count(), 0);
     await screenshot('23-ficha-paciente-movil', patient);
     await button(nav(patient),'Mis citas').click();

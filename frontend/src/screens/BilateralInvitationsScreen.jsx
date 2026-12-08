@@ -5,7 +5,7 @@ import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import {publicCareRequestsEnabled} from '../api/careRequests';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Check, ChevronRight, ClipboardList, Copy, FilePenLine, Link2,
+  ArrowLeft, Check, ChevronRight, ClipboardList, Copy, FilePenLine,
   Plus, RefreshCw, Search, Trash2, UserRound, UserRoundPlus,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
@@ -726,23 +726,14 @@ function Invitations({
           : <details><summary className={`cursor-pointer font-semibold text-indigo-700 ${focus}`}>Consultar las condiciones acordadas</summary>
             <div className="mt-3"><Terms value={agreement} /></div>
           </details>;
+        const profile = {
+          name: name || statusLabels[agreement.status], avatar: name && <Avatar name={name} attention />,
+          label: professional ? 'Ficha del paciente' : 'Mi atención',
+          status: agreement.status === 'completed' ? 'Vinculación completada' : 'Vinculación terminada',
+          completedAt: agreement.completedAt, date: formatDate(agreement.completedAt),
+        };
         return <article key={agreement.id} className="space-y-5">
-          {showAdmission ? <header className="care-hero">
-            <div className="care-hero__identity">
-              {name && <Avatar name={name} attention />}
-              <div className="min-w-0">
-                <p className="care-overline">{professional ? 'Ficha del paciente' : 'Mi atención'}</p>
-                <h2>{name || statusLabels[agreement.status]}</h2>
-              </div>
-            </div>
-            <div className="care-hero__link">
-              <Link2 size={19} className="shrink-0" aria-hidden="true" />
-              <div>
-                <strong>{agreement.status === 'completed' ? 'Vinculación completada' : 'Vinculación terminada'}</strong>
-                <time dateTime={agreement.completedAt}>{formatDate(agreement.completedAt)}</time>
-              </div>
-            </div>
-          </header> : <header className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+          {!showAdmission && <header className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
             {name && <Avatar name={name} />}
             <div className="min-w-0">
               <p className="text-sm font-medium text-teal-800">{professional ? 'Ficha del paciente' : 'Mi atención'}</p>
@@ -751,7 +742,7 @@ function Invitations({
             </div>
           </header>}
           {showAdmission ? <IndividualCare key={agreement.id} agreement={agreement} professional={professional}
-            initialEpisode={initialEpisode} overview={overview} manageAgreement={manageAgreement} agreementTerms={terms} /> : <>
+            initialEpisode={initialEpisode} overview={overview} manageAgreement={manageAgreement} agreementTerms={terms} profile={profile} /> : <>
             {terms}
             {manageAgreement && <CareDisclosure label="Gestionar vinculación">{manageAgreement}</CareDisclosure>}
           </>}
