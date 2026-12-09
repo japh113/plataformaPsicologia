@@ -300,13 +300,16 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const history = episodes.filter(item => !isCurrent(item));
   const invalid = !assigned;
   const pending = assigned?.some(item => item.state !== 'revoked' && item.episodeStatus === 'prepared');
+  const hasCurrentEpisode = admissions.data?.canPrepare === false
+    || episodes.some(item => ['active', 'paused'].includes(item.episodeStatus));
   const selected = !invalid && (selection ? episodes.find(item => item.episodeId === selection)
-    : current.length === 1 ? current[0] : episodes.length === 1 ? episodes[0] : undefined);
-  const canStart = professional && agreement.status === 'completed' && !pending;
+    : current.find(item => ['active', 'paused'].includes(item.episodeStatus))
+      ?? (current.length === 1 ? current[0] : episodes.length === 1 ? episodes[0] : undefined));
+  const canStart = professional && agreement.status === 'completed' && !pending && !hasCurrentEpisode;
   const start = (preparation, another = false) => <StartInterview key={preparation?.episodeId ?? agreement.id} preparation={preparation}
     agreementId={agreement.id} onChange={onChange} catalog={admissions.data.templates} blocked={admissions.loading} another={another} />;
 
-  const readyToStart = !invalid && agreement.status === 'completed' && (!episodes.length || selected && !selected.id);
+  const readyToStart = !invalid && !hasCurrentEpisode && agreement.status === 'completed' && (!episodes.length || selected && !selected.id);
   const unassignedProgress = readyToStart && careChecklist({}, null, professional, 'disabled');
   const agreementLabel = agreement.origin === 'public_request' ? 'Solicitud y vinculación' : 'Invitación y vinculación';
 
@@ -327,6 +330,8 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
     </div>}
     {selection && !invalid && !selected && <p role="status">La atención seleccionada ya no está disponible.</p>}
     {selected && !isCurrent(selected) && <p className="text-sm font-semibold text-slate-700">Historial de atenciones</p>}
+    {professional && hasCurrentEpisode && !current.some(item => ['active', 'paused'].includes(item.episodeStatus)) &&
+      <p className="care-feedback">Hay una atención individual vigente. Podrás preparar otra cuando finalice.</p>}
   </>;
   return <section aria-label="Atención individual" className="space-y-4">
     {!selected?.id && <><CareProfileHeader profile={profile} />{context}</>}

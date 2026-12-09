@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, CalendarDays, FileText, CheckSquare, SlidersHorizontal } from 'lucide-react';
+import CareQuickIndicators from '../components/CareQuickIndicators';
+import { careQuickCounts, careQuickCriteria, careQuickLabels } from '../utils/careQuickFilters';
 import { getRiskColor } from '../utils/risk';
 
 const getPatientStatusClasses = (status) => (
@@ -53,7 +55,14 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
   const [summaryFilter, setSummaryFilter] = useState('todos');
   const isPsychologist = currentUser?.role === 'psychologist';
   const careRows = directory?.rows ?? [];
-  const [careFilter, setCareFilter] = useState('all');
+  const [careFilter, setCareFilter] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
+  const hasCareDirectory = Boolean(directory);
+  useEffect(() => {
+    if (!hasCareDirectory) return;
+    const clock = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(clock);
+  }, [hasCareDirectory]);
   const hasPending = patient => (patient.tareas || []).some(task => !task.completada);
   const patientSummary = useMemo(() => {
     const highRisk = patients.filter((patient) => patient.riesgo === 'alto').length;
@@ -90,10 +99,11 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
               : !patient.ultimaSesion || !(patient.sesiones || []).length;
       return matchesQuery && matchesRisk && matchesStatus && matchesSummary;
   });
-  const filteredCare = careRows.filter(row => normalizeSearch(row.name).includes(term) && (
-    careFilter === 'all' || (careFilter === 'action' && row.requiresAction)
-    || (careFilter === 'pre-care' && row.preCare) || (careFilter === 'active' && row.inTreatment)
-  ));
+  const matchingCare = careRows.filter(row => normalizeSearch(row.name).includes(term))
+    .map(row => ({ ...row, criteria: careQuickCriteria(row.episodes, now) }));
+  const careCounts = careQuickCounts(matchingCare.map(row => row.criteria), directory?.pendingUnknown);
+  const filteredCare = careFilter ? matchingCare.filter(row => row.criteria[careFilter] === true) : matchingCare;
+  const careResultsPending = directory?.pendingUnknown || (careFilter && careCounts[careFilter] === null);
 
   const handleSummaryFilter = (nextFilter) => {
     setSummaryFilter((currentFilter) => (currentFilter === nextFilter ? 'todos' : nextFilter));
@@ -104,6 +114,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
     setRiskFilter('todos');
     setStatusFilter('todos');
     setSummaryFilter('todos');
+    setCareFilter(null);
   };
 
   const recordFilters = <>
@@ -131,7 +142,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
               <option value="de baja">De baja</option>
               <option value="de alta">De alta</option>
             </select>
-            {hasActiveFilters && (
+            {hasActiveFilters && !directory && (
               <button type="button" onClick={clearFilters} className="px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
                 Limpiar filtros
               </button>
@@ -151,6 +162,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
         {directory?.headerAction}
       </div>
 
+      {directory && <CareQuickIndicators filter={careFilter} onFilter={setCareFilter} counts={careCounts} />}
       {isPsychologist && !directory && (
         <section className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           <button type="button" onClick={() => handleSummaryFilter('high_risk')} className={`rounded-2xl border p-4 text-left transition ${summaryFilter === 'high_risk' ? 'border-rose-400 bg-rose-100 ring-2 ring-rose-200' : 'border-rose-200 bg-rose-50 hover:bg-rose-100/70'}`}>
@@ -186,23 +198,29 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
             </div>
             {!directory && <>{recordFilters}</>}
             {directory?.refreshAction}
+            {directory && (hasActiveFilters || careFilter) &&
+              <button type="button" className="care-button care-button--quiet" onClick={clearFilters}>Limpiar filtros</button>}
           </div>
         )}
 
         {directory?.notice}
         {directory && <section aria-label="Atenciones por episodio" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="care-panel-heading">Atenciones</h3>
-            <div role="group" aria-label="Filtrar atenciones" className="care-filters flex flex-wrap gap-2">
-              {[['all', 'Todos'], ['action', 'Requieren mi acción'], ['pre-care', 'Preatención'], ['active', 'En tratamiento']].map(([filter, label]) =>
-                <button key={filter} type="button" aria-pressed={careFilter === filter} onClick={() => setCareFilter(filter)}
-                  className="care-button">{label}</button>)}
+            <div>
+              <h3 className="care-panel-heading">{careFilter ? careQuickLabels[careFilter] : 'Todas las atenciones'}</h3>
+              <p role="status" className="text-sm care-muted">
+                {!filteredCare.length && careResultsPending ? 'Resultados por confirmar'
+                  : filteredCare.length + (filteredCare.length === 1 ? ' atención' : ' atenciones')
+                    + (careResultsPending ? (filteredCare.length === 1 ? ' confirmada' : ' confirmadas') : '')}
+              </p>
             </div>
+            {careFilter && <button type="button" className="care-button care-button--quiet"
+              onClick={() => setCareFilter(null)}>Quitar filtro rápido</button>}
           </div>
           {filteredCare.length > 0 && <div className="app-card-grid--bounded">
             {filteredCare.map(row => <div key={row.id} className="min-w-0">{row.content}</div>)}
           </div>}
-          {!filteredCare.length && !directory.pendingUnknown && <p className="care-empty">No hay atenciones para esta selección.</p>}
+          {!filteredCare.length && !careResultsPending && <p className="care-empty">No hay atenciones para esta selección.</p>}
         </section>}
         <section aria-label={directory ? 'Expedientes autorizados' : undefined} className="space-y-3">
           {directory && <div className="border-t border-slate-100 pt-4">

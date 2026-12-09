@@ -591,14 +591,12 @@ function Invitations({
   if (directory) {
     const links = overview.links.data;
     const stages = (links ?? []).map(item => ({ item, episodes: overview.forAgreement(item.agreementId) }));
-    const pendingUnknown = overview.incomplete || !Array.isArray(links)
+    const pendingUnknown = overview.incomplete || overview.links.incomplete || !Array.isArray(links)
       || !Array.isArray(admissions.data) || (firstConsultationEnabled && !Array.isArray(consultations.data))
       || stages.some(entry => !entry.episodes || entry.episodes.some(stage => stage.unavailable));
     const rows = stages.map(({ item, episodes }) => ({
-      preCare: episodes?.some(stage => stage.phase === 'pre-care'),
-      inTreatment: episodes?.some(stage => stage.phase === 'active'),
       id: 'agreement-' + item.agreementId, name: item.displayName, status: 'agreement',
-      requiresAction: episodes?.some(stage => stage.owner === 'professional'),
+      episodes,
       content: <PatientCareCard name={item.displayName} stage={pendingFirst(episodes, 'professional')} audience="professional" inTreatment={episodes?.some(stage => stage.phase === 'active')}>
         <button type="button" className="care-button care-button--quiet" aria-label={`Abrir atención de ${item.displayName}`}
           onClick={() => onAgreement({ id: item.agreementId })}>Abrir ficha <ChevronRight size={16} aria-hidden="true" /></button>

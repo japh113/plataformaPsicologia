@@ -9,6 +9,84 @@ BEGIN
   END IF;
 END $$;
 
+-- Authorization can end independently of the clinical lifecycle. Only the
+-- episode's own status determines whether this individual pair is reserved.
+CREATE UNIQUE INDEX clinical_episodes_current_individual_pair_idx
+  ON public.clinical_episodes(participant_one_id,psychologist_user_id)
+  WHERE modality='individual' AND status IN ('active','paused');
+
+CREATE FUNCTION public.admission_current_individual_episode(patient text,professional text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT EXISTS(SELECT 1 FROM public.clinical_episodes
+    WHERE participant_one_id=patient AND psychologist_user_id=professional
+      AND modality='individual' AND status IN ('active','paused'));
+$$;
+
+-- Both admission modes write these tables under admission_context's
+-- transaction barrier. Replays return their receipts before reaching a write.
+CREATE FUNCTION public.admission_guard_individual_preparation() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF EXISTS(SELECT 1 FROM public.clinical_episodes e WHERE e.id=NEW.episode_id AND e.modality='individual'
+    AND public.admission_current_individual_episode(e.participant_one_id,e.psychologist_user_id)) THEN
+    RAISE EXCEPTION 'admission_current_episode';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER admission_individual_preparation_current_guard BEFORE INSERT ON public.admission_preparations
+  FOR EACH ROW EXECUTE FUNCTION public.admission_guard_individual_preparation();
+CREATE TRIGGER admission_individual_assignment_current_guard BEFORE INSERT ON public.admission_assignments
+  FOR EACH ROW EXECUTE FUNCTION public.admission_guard_individual_preparation();
+
+CREATE OR REPLACE FUNCTION public.admission_care_context(actor text, sv integer, p jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE
+  typed_role text;
+  candidate uuid;
+  found_count integer:=0;
+  assignments jsonb:='[]'::jsonb;
+  preparations jsonb;
+  can_prepare boolean;
+BEGIN
+  SELECT role INTO typed_role FROM public.users WHERE id=actor AND is_active AND session_version=sv;
+  IF NOT FOUND THEN RAISE EXCEPTION 'admission_session'; END IF;
+  IF typed_role='psychologist' THEN
+    preparations:=public.admission_command(actor,sv,'preparations',p);
+    SELECT NOT public.admission_current_individual_episode(g.patient_id,g.psychologist_id)
+      INTO STRICT can_prepare FROM public.bilateral_agreements g
+      WHERE g.id=(p->>'agreementId')::uuid AND g.psychologist_id=actor;
+  ELSIF typed_role='patient' THEN
+    PERFORM id FROM public.users WHERE id=actor AND role='patient' AND is_active AND session_version=sv FOR NO KEY UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'admission_session'; END IF;
+  ELSE
+    RAISE EXCEPTION 'admission_missing';
+  END IF;
+  IF coalesce((p->>'sessionExpiresAt')::double precision,0)<=extract(epoch FROM clock_timestamp()) THEN
+    RAISE EXCEPTION 'admission_session';
+  END IF;
+  FOR candidate IN
+    SELECT a.id FROM public.admission_assignments a JOIN public.users u ON u.id=actor
+    WHERE a.agreement_id=(p->>'agreementId')::uuid AND (
+      (typed_role='patient' AND a.account_id=actor AND a.patient_id=u.patient_id)
+      OR (typed_role='psychologist' AND a.psychologist_id=actor AND a.state<>'revoked')
+    ) ORDER BY a.created_at DESC,a.id LIMIT 101
+  LOOP
+    found_count:=found_count+1;
+    IF found_count>100 THEN RAISE EXCEPTION 'admission_context_limit'; END IF;
+    BEGIN
+      assignments:=assignments||jsonb_build_array(public.admission_command(actor,sv,'summary',p||jsonb_build_object('id',candidate)));
+    EXCEPTION WHEN SQLSTATE 'P0001' THEN
+      IF SQLERRM<>'admission_missing' THEN RAISE; END IF;
+    END;
+  END LOOP;
+  IF (p->>'sessionExpiresAt')::double precision<=extract(epoch FROM clock_timestamp()) THEN
+    RAISE EXCEPTION 'admission_session';
+  END IF;
+  RETURN jsonb_build_object('assignments',assignments)
+    || CASE WHEN typed_role='psychologist' THEN jsonb_build_object('preparations',preparations,
+      'canPrepare',can_prepare,'templates',public.admission_command(actor,sv,'templates',p)) ELSE '{}'::jsonb END;
+END $$;
+
 CREATE FUNCTION public.consultation_narrative_valid(fields jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,public AS $$
   SELECT CASE WHEN jsonb_typeof(fields)='object' THEN
@@ -489,13 +567,20 @@ BEGIN
     END IF;
     UPDATE public.admission_assignments SET state='revoked',revoked_at=clock_timestamp(),version=version+1 WHERE id=a.id;
   ELSIF op='activate' THEN
-    IF e.status<>'prepared' OR NOT accepted OR p->>'consentId' IS DISTINCT FROM consent.id::text THEN
+    IF NOT accepted OR p->>'consentId' IS DISTINCT FROM consent.id::text THEN
       RAISE EXCEPTION 'admission_conflict';
     END IF;
-    stamp:=clock_timestamp();
-    INSERT INTO public.consultation_activations VALUES(e.id,consent.id,stamp);
-    UPDATE public.clinical_episodes SET status='active',started_at=stamp WHERE id=e.id AND status='prepared';
-    IF NOT FOUND THEN RAISE EXCEPTION 'admission_conflict'; END IF;
+    IF e.status='prepared' THEN
+      IF public.admission_current_individual_episode(e.participant_one_id,e.psychologist_user_id) THEN
+        RAISE EXCEPTION 'admission_current_episode';
+      END IF;
+      stamp:=clock_timestamp();
+      INSERT INTO public.consultation_activations VALUES(e.id,consent.id,stamp);
+      UPDATE public.clinical_episodes SET status='active',started_at=stamp WHERE id=e.id AND status='prepared';
+      IF NOT FOUND THEN RAISE EXCEPTION 'admission_conflict'; END IF;
+    ELSIF NOT live THEN
+      RAISE EXCEPTION 'admission_conflict';
+    END IF;
   ELSIF op IN ('book','complete','cancel') THEN
     IF NOT live AND NOT (op='cancel' AND actor_is_patient) THEN RAISE EXCEPTION 'admission_missing'; END IF;
 
@@ -595,6 +680,9 @@ BEGIN
     'windowed',true,
     'canBook',live AND NOT actor_is_patient AND
        (slot.id IS NULL OR (slot.status='completed' AND consent.version='fictional-continuing-treatment-v1')))
+    || CASE WHEN NOT actor_is_patient AND e.status='prepared' THEN jsonb_build_object(
+      'canActivate',NOT public.admission_current_individual_episode(e.participant_one_id,e.psychologist_user_id))
+      ELSE '{}'::jsonb END
     || CASE WHEN live THEN jsonb_build_object('workspace',workspace) ELSE '{}'::jsonb END
     || CASE WHEN live AND p->'includeActivity'='true'::jsonb THEN jsonb_build_object(
       'episodeStartedAt',e.started_at,'episodeModality',e.modality,
@@ -695,7 +783,8 @@ BEGIN
     EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC',relation_name);
     EXECUTE format('ALTER TABLE public.%I OWNER TO %I',relation_name,owner_name);
   END LOOP;
-  FOREACH signature IN ARRAY ARRAY['consultation_narrative_valid(jsonb)','consultation_protect_session_documentation()',
+  FOREACH signature IN ARRAY ARRAY['admission_current_individual_episode(text,text)','admission_guard_individual_preparation()',
+    'consultation_narrative_valid(jsonb)','consultation_protect_session_documentation()',
     'consultation_session_documentation(text,public.admission_assignments,text,jsonb)',
     'consultation_documentation_state(uuid,text)','consultation_workspace_summary(bigint,text,boolean,timestamptz)',
     'consultation_history_page(bigint,text,boolean,boolean,timestamptz,jsonb)',

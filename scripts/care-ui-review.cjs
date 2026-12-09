@@ -86,16 +86,23 @@ async function bilateral(page, path, data) {
   }, { path, data });
 }
 
+async function openCareList(page, name) {
+  const back = button(page, 'Volver a ' + name);
+  if (await back.count()) await back.click();
+  else await button(nav(page, name === 'Mis pacientes'), name).click();
+}
+
 async function openProfessional() {
-  await button(nav(professional, true), 'Mis pacientes').click();
+  await openCareList(professional, 'Mis pacientes');
   await button(professional, 'Abrir atención de bq2').click();
   await heading(professional, 'bq2').waitFor();
 }
 
-async function openPatient() {
-  await button(nav(patient), 'Mi atención').click();
-  await button(patient, 'Ver atención').click();
-  await heading(patient, 'Profesional ficticio bp2').waitFor();
+async function openPatient(professionalName = 'Profesional ficticio bp2') {
+  await openCareList(patient, 'Mi atención');
+  const card = patient.getByRole('article').filter({ has: heading(patient, professionalName) });
+  await button(card, 'Ver atención').click();
+  await heading(patient, professionalName).waitFor();
 }
 
 async function confirmed(page, path, data) {
@@ -130,7 +137,6 @@ const statusBox = page => page.getByRole('region', { name: 'Estado de la primera
 const appointmentRow = (scope, hour, status) => scope.locator('li').filter({
   hasText: new RegExp(' · ' + hour + '.* · ' + status),
 });
-const selector = page => label(page, 'Selecciona la atención que quieres abrir');
 const tab = (page, name) => page.getByRole('tablist', { name: 'Secciones de esta atención' })
   .getByRole('tab', { name, exact: true });
 
@@ -299,17 +305,20 @@ async function main() {
     await button(records, 'Expediente').click();
     await heading(professional, 'bq4').waitFor();
     await button(professional, 'Volver').click();
-    await button(linked, 'Preatención').click();
+    await button(linked, 'Opciones de estado de atención').click();
+    await linked.getByRole('menuitemradio', { name: 'Preatención', exact: true }).click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
-    await button(linked, 'En tratamiento').click();
+    await button(linked, 'Opciones de estado de atención').click();
+    await linked.getByRole('menuitemradio', { name: 'En tratamiento', exact: true }).click();
     await linked.getByText('No hay atenciones para esta selección.').waitFor();
-    await button(linked, 'Todos').click();
+    await button(linked, 'Quitar filtro rápido').click();
     const listPath = '**/api/admissions';
     await professional.route(listPath, route => route.fulfill({
       status: 403, headers: { 'access-control-allow-origin': '*' }, json: { message: 'Consulta ficticia no autorizada' },
     }));
     await button(linked, 'Actualizar pacientes').click();
     await linked.getByText('Próxima acción por confirmar.', { exact: true }).waitFor();
+    assert.equal(await linked.getByText('Conteo por confirmar', { exact: true }).count(), 3);
     assert.equal(await linked.getByText('Siguiente paso', { exact: true }).count(), 0);
     assert.equal(await records.getByRole('heading', { name: 'bq4', exact: true }).count(), 1);
     await professional.unroute(listPath);
@@ -638,17 +647,44 @@ async function main() {
 
   await scenario('CARE04', async () => {
     selectedPage = professional;
+    await openProfessional();
+    await heading(professional, 'Tratamiento activo').waitFor();
+    assert.equal(await summary(professional, /^Preparar una nueva atención$/).count(), 0);
+    assert.equal(await button(professional, 'Enviar entrevista inicial').count(), 0);
+    await professional.context().close();
+    professional = await login('bp3', 1280);
+    selectedPage = professional;
     const flow = steps();
-    await summary(professional, /^Preparar una nueva atención$/).click();
+    const first = await bilateral(professional, '/professional-reference', { operationId: randomUUID() });
+    assert.equal(first.status, 200);
+    const recipient = await bilateral(patient, '/recipient-reference', {
+      operationId: randomUUID(), professionalReference: first.data.reference, confirmed: true,
+    });
+    assert.equal(recipient.status, 200);
+    const terms = (await bilateral(professional, '/terms')).data;
+    const issued = await bilateral(professional, '', {
+      operationId: randomUUID(), declared: true, proposed: true, recipientReference: recipient.data.reference,
+      email: 'bq2@bilateral.invalid', conditionsVersion: terms.conditionsVersion, conditionsHash: terms.conditionsHash,
+      declarationVersion: terms.declarationVersion,
+    });
+    assert.equal(issued.status, 202);
+    await openCareList(patient, 'Mi atención');
+    for (let attempt = 0; attempt < 8 && !(await button(patient, 'Revisar invitación').count()); attempt++) {
+      await button(patient, 'Actualizar seguimiento').click();
+      await button(patient, 'Revisar invitación').waitFor({ timeout: 1500 }).catch(() => {});
+    }
+    await button(patient, 'Revisar invitación').click();
+    await patient.getByLabel(/Acepto expresamente/).check();
+    await button(patient, 'Aceptar vinculación').click();
+    await heading(patient, 'Profesional ficticio bp3').waitFor();
+    await openProfessional();
     await flow.select(professional, 'Modalidad', 'directed');
     const started = professional.waitForResponse(response => response.url().endsWith('/admissions/care-start')
       && response.request().method() === 'POST' && response.status() === 200);
-    await flow.click(professional, 'Enviar entrevista para otra atención');
+    await flow.click(professional, 'Enviar entrevista inicial');
     directedInterview = (await (await started).json()).data;
-    await selector(professional).selectOption(directedInterview.episodeId);
 
-    await openPatient();
-    await selector(patient).selectOption(directedInterview.episodeId);
+    await openPatient('Profesional ficticio bp3');
     await assertAdmissionConsent(patient, directedInterview);
     await flow.click(patient, 'Aceptar entrevista con mi profesional');
     await focus(professional);
@@ -665,7 +701,7 @@ async function main() {
     // Hold the authorized second interview while switching to the first.
     const target = await confirmed(patient, '/' + directedInterview.id);
     assert.equal(target.status, 200);
-    await selector(patient).selectOption(selfInterview.episodeId);
+    await openPatient();
     let delivered, entered;
     const enteredGate = new Promise(resolve => { entered = resolve; });
     const deliverGate = new Promise(resolve => { delivered = resolve; });
@@ -677,11 +713,11 @@ async function main() {
       await route.fulfill({ json: target.body, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
     });
     try {
-      await selector(patient).selectOption(directedInterview.episodeId);
+      await openPatient('Profesional ficticio bp3');
       await tab(patient, 'Documentos').click();
       await summary(patient, /^Ver entrevista inicial$/).click();
       await timeout(enteredGate, 'No se inició la lectura del segundo episodio');
-      await selector(patient).selectOption(selfInterview.episodeId);
+      await openPatient();
     } finally {
       delivered();
       await patient.unrouteAll({ behavior: 'wait' });
@@ -690,7 +726,7 @@ async function main() {
     await summary(patient, /^Ver entrevista inicial$/).click();
     await patient.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
     assert.equal(await patient.getByText(/Declaración ficticia CARE04/).count(), 0);
-    await selector(patient).selectOption(directedInterview.episodeId);
+    await openPatient('Profesional ficticio bp3');
     await tab(patient, 'Documentos').click();
     await summary(patient, /^Gestionar atención/).click();
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();

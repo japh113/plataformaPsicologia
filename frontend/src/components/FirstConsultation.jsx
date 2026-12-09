@@ -227,7 +227,8 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
           </>)}
         {detail.consentId && !detail.consentAccepted && <p>Consentimiento de tratamiento retirado.</p>}
         {detail.consentAccepted && (professional
-          ? <button type="button" className={button} disabled={busy} onClick={() => submit('activate', { consentId: detail.consentId })}>{contextual ? 'Iniciar tratamiento' : 'Activar episodio ficticio'}</button>
+          ? detail.canActivate === false ? <p className="care-feedback">Hay una atención individual vigente. Podrás iniciar otra cuando finalice.</p>
+            : <button type="button" className={button} disabled={busy} onClick={() => submit('activate', { consentId: detail.consentId })}>{contextual ? 'Iniciar tratamiento' : 'Activar episodio ficticio'}</button>
           : !contextual && <p>El profesional puede activar el episodio.</p>)}
       </>}
       {uncertainBooking && <button className={button} type="button" disabled={busy}

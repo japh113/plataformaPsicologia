@@ -13,6 +13,7 @@ import { bilateralFixture } from '../scripts/bilateral-sandbox.js';
 import { command as bilateral, processQueue, closeBilateral } from '../src/modules/bilateral/bilateral.service.js';
 import { command as admission, closeAdmission } from '../src/modules/admission/admission.service.js';
 import { conditionsVersion, conditionsText, sha256, declarationVersion } from '../src/modules/bilateral/bilateral.policy.js';
+import { contactDigest } from '../src/modules/auth/identity.service.js';
 import { migrate } from '../scripts/episode-migration.js';
 
 const actor = id => ({ id, sessionVersion: 0, sessionExpiresAt: Math.floor(Date.now() / 1000) + 3600 });
@@ -98,13 +99,14 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       });
       await processQueue();
       const invitation = (await bilateral(actor(pac), 'received')).find(item => item.id === receipt.receiptId);
+      assert.ok(invitation,'The fictional bilateral invitation must have been delivered');
       const { agreementId } = await bilateral(actor(pac), 'accept', {
         ...action(), expectedVersion: invitation.version, conditionsVersion, conditionsHash: invitation.conditionsHash,
       }, invitation.id);
       return { agreementId, receiptId: receipt.receiptId };
     }
-    async function prepare(psy, pac, directed = false) {
-      const { agreementId, receiptId } = await link(psy, pac);
+    async function prepare(psy, pac, directed = false, agreement) {
+      const { agreementId, receiptId } = agreement ?? await link(psy, pac);
       const { episodeId } = await admission(actor(psy), 'prepare', { ...action(), agreementId });
       const { id } = await admission(actor(psy), directed ? 'assign-directed' : 'assign', {
         ...action(), agreementId, episodeId, templateId: 'fictional-adult-v1',
@@ -529,6 +531,7 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal((await migrate(client,settings)).status,'applied');
       assert.equal((await migrate(client,settings)).status,'already-applied');
       assert.equal((await client.query('SELECT count(*)::int n FROM psicopanel_schema_migrations')).rows[0].n,26);
+      assert.deepEqual((await client.query("SELECT * FROM psicopanel_schema_migrations WHERE version<'026' ORDER BY version")).rows,ledger);
       const target = '/admissions/consultations/' + e.id;
       const noEpisodeMetadata = data => {
         assert.equal(Object.hasOwn(data,'episodeStartedAt'),false);
@@ -757,6 +760,114 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       const [unlinked, denied] = await ordered(unlink,writeOther);
       assert.deepEqual([unlinked.status,denied.status],[200,404]);
       assert.equal((await client.query('SELECT 1 FROM consultation_session_notes WHERE appointment_id=$1',[otherFirst])).rowCount,0);
+    });
+
+    await t.test('026 reserves the canonical individual pair through concurrent activation and loss of consent', async () => {
+      const psy = 'bp11', otherProfessional = 'bp12', pac = 'bq12';
+      const agreement = await link(psy,pac);
+      const samePair = [await prepare(psy,pac,false,agreement),await prepare(psy,pac,true,agreement)];
+      const independent = await prepare(otherProfessional,pac);
+      const preparationRequest = { ...action(), agreementId:agreement.agreementId };
+      const unassigned = await admission(actor(psy),'prepare',preparationRequest);
+      const consentId = [];
+      for (const episode of [...samePair,independent]) {
+        const terms = await declare(episode);
+        assert.equal((await consult(episode.psy,episode,'activate',{ consentId:randomUUID() })).status,409);
+        const accepted = await accept(episode,terms);
+        consentId.push(accepted.consentId);
+      }
+      const activate = index => consult(psy,samePair[index],'activate',{ consentId:consentId[index] });
+      await barrier.query('BEGIN');
+      await barrier.query('SELECT id FROM public.patients WHERE id=$1 FOR UPDATE',[pac]);
+      const racing = [];
+      try {
+        racing.push(activate(0));
+        await waitForBlocked(1);
+        racing.push(activate(1));
+        await waitForBlocked(2);
+      } finally {
+        await barrier.query('ROLLBACK');
+        await Promise.allSettled(racing);
+      }
+      const results = await Promise.all(racing);
+      assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+      const winner = results.findIndex(result=>result.status===200);
+      const blocked = 1-winner;
+      const current = samePair[winner], other = samePair[blocked];
+      const conflict = { success:false, message:'Ya existe una atención individual vigente. Revisa la atención actual antes de iniciar otra.' };
+      assert.deepEqual(results[blocked].body,conflict);
+      assert.deepEqual(await activate(winner),results[winner]);
+      assert.deepEqual((await activate(blocked)).body,conflict);
+      assert.equal((await consult(pac,other,'activate',{ consentId:consentId[blocked] })).status,404);
+      assert.equal((await consult(otherProfessional,other,'activate',{ consentId:consentId[blocked] })).status,404);
+      assert.equal((await ownStatus(psy,other)).canActivate,false);
+      assert.equal(Object.hasOwn(await ownStatus(pac,other),'canActivate'),false);
+      await expectOk(otherProfessional,independent,'activate',{ consentId:consentId[2] });
+
+      const pairSnapshot = () => client.query(`SELECT e.id::text AS id,e.status,
+        (SELECT count(*)::int FROM consultation_activations a WHERE a.episode_id=e.id) AS activations,
+        (SELECT count(*)::int FROM clinical_episode_history h WHERE h.episode_id=e.id) AS history
+        FROM clinical_episodes e WHERE e.participant_one_id=$1 AND e.psychologist_user_id=$2 ORDER BY e.id`,[pac,psy]);
+      const original = (await pairSnapshot()).rows;
+      assert.deepEqual(original.map(row=>[row.status,row.activations,row.history]).sort(),
+        [['active',1,1],['prepared',0,0],['prepared',0,0]]);
+      assert.deepEqual(await admission(actor(psy),'prepare',preparationRequest),unassigned);
+      for (const [op,payload] of [
+        ['prepare',{}],
+        ['assign',{ episodeId:unassigned.episodeId,templateId:'fictional-adult-v1' }],
+        ['assign-directed',{ episodeId:unassigned.episodeId,templateId:'fictional-adult-v1' }],
+      ]) {
+        const response = await http(psy,'/admissions/'+op,{ ...action(),agreementId:agreement.agreementId,...payload });
+        assert.deepEqual(response,{ status:409,body:conflict });
+      }
+      assert.deepEqual((await pairSnapshot()).rows,original);
+      assert.equal((await client.query('SELECT 1 FROM admission_assignments WHERE episode_id=$1',[unassigned.episodeId])).rowCount,0);
+
+      // Temporarily represent a paused row inside a rolled-back technical fixture.
+      // The deployed 018 lifecycle trigger and CHECK still refuse pause writes.
+      await client.query('BEGIN');
+      try {
+        await client.query('ALTER TABLE public.clinical_episodes DROP CONSTRAINT clinical_episodes_first_consultation_check');
+        await client.query('ALTER TABLE public.clinical_episodes DISABLE TRIGGER enforce_clinical_episode_identity');
+        await client.query("UPDATE public.clinical_episodes SET status='paused' WHERE id=$1",[current.episodeId]);
+        await client.query('SAVEPOINT enforce_index');
+        try {
+          await assert.rejects(client.query("UPDATE public.clinical_episodes SET status='active',started_at=clock_timestamp() WHERE id=$1",[other.episodeId]),
+            { code:'23505',constraint:'clinical_episodes_current_individual_pair_idx' });
+        } finally { await client.query('ROLLBACK TO SAVEPOINT enforce_index'); }
+        await client.query('ALTER TABLE public.clinical_episodes ENABLE TRIGGER enforce_clinical_episode_identity');
+        const payload = { id:other.id,consentId:consentId[blocked],confirmed:true,sessionExpiresAt:actor(psy).sessionExpiresAt,
+          emailDigest:contactDigest('email',pac+'@bilateral.invalid'),phoneDigest:contactDigest('sms','+5255000000012') };
+        await assert.rejects(client.query("SELECT public.admission_consultation($1,0,'activate',$2::jsonb)",[psy,JSON.stringify(payload)]),
+          { message:'admission_current_episode' });
+      } finally { await client.query('ROLLBACK'); }
+      assert.deepEqual((await pairSnapshot()).rows,original);
+
+      await expectOk(pac,current,'withdraw',{ consentId:consentId[winner] });
+      assert.equal((await activate(winner)).status,409);
+      assert.deepEqual((await activate(blocked)).body,conflict);
+      await expectOk(psy,current,'revoke-admission',{ assignmentVersion:(await ownStatus(pac,current)).admissionVersion });
+      const previousLink = await http(pac,'/bilateral-invitations/'+agreement.agreementId+'/unlink',{ ...action(),expectedVersion:1 });
+      assert.equal(previousLink.status,200);
+      // Age the fictional invitation beyond its existing 24-hour cooldown.
+      await client.query(`UPDATE bilateral_invitations SET issued_at=issued_at-interval '25 hours',
+        expires_at=expires_at-interval '25 hours' WHERE id=$1 AND state='accepted'`,[agreement.receiptId]);
+      const nextLink = await link(psy,pac);
+      assert.notEqual(nextLink.agreementId,agreement.agreementId);
+      const context = await http(psy,'/admissions/care-context',{ agreementId:nextLink.agreementId });
+      assert.equal(context.body.data.canPrepare,false);
+      assert.deepEqual(context.body.data.assignments,[]);
+      const patientContext = await http(pac,'/admissions/care-context',{ agreementId:nextLink.agreementId });
+      assert.equal(Object.hasOwn(patientContext.body.data,'canPrepare'),false);
+      const start = await http(psy,'/admissions/care-start',{
+        ...action(),agreementId:nextLink.agreementId,mode:'self',templateId:'fictional-initial-interview-v1',
+      });
+      assert.deepEqual(start,{ status:409,body:conflict });
+      await client.query("UPDATE psychologist_profiles SET approval_status='suspended' WHERE user_id=$1",[psy]);
+      const denied = await http(psy,'/admissions/care-context',{ agreementId:nextLink.agreementId });
+      assert.ok([401,403,404].includes(denied.status));
+      assert.doesNotMatch(JSON.stringify(denied.body),/canPrepare|canActivate|episodeId/);
+      assert.deepEqual((await pairSnapshot()).rows,original);
     });
   } finally {
     db.query=original.query;

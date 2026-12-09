@@ -66,6 +66,7 @@
   .app-main { background: rgb(var(--warm-50)); }
   .app-layout-wide { width: 100%; min-width: 0; }
   .app-layout-inset { padding-inline: var(--app-gutter); }
+  .app-layout-centered { width: 100%; max-inline-size: 84rem; min-width: 0; margin-inline: auto; }
   .app-layout-reading, .app-layout-auth { width: 100%; min-width: 0; margin-inline: auto; }
   .app-layout-reading { max-inline-size: var(--app-reading-width); }
   .app-layout-auth { max-inline-size: var(--app-auth-width); }
