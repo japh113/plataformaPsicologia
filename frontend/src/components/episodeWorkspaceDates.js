@@ -6,6 +6,10 @@ const displayShortDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium',
 const relative = new Intl.RelativeTimeFormat('es-MX', { numeric: 'always' });
 const dayMs = 86400000;
 
+export function agendaShortDate(date) {
+  return displayShortDate.format(new Date(date + 'T00:00:00Z'));
+}
+
 export function agendaDate(date) {
   return displayDate.format(new Date(date + 'T00:00:00Z'));
 }
@@ -55,8 +59,12 @@ export function episodeStartDisplay(startedAt, now = new Date()) {
 const monthLabel = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonth = new Intl.DateTimeFormat('es-MX', { month: 'short', timeZone: 'UTC' });
 
+export function agendaToday(now = new Date()) {
+  return agendaDay.format(now);
+}
+
 export function agendaMonth(now = new Date()) {
-  return agendaDay.format(now).slice(0, 7);
+  return agendaToday(now).slice(0, 7);
 }
 
 export function monthRange(month) {

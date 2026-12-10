@@ -4,6 +4,7 @@ import { firstAppointmentStatus } from '../mappers/appointments';
 import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { adjacentMonth, agendaDate, agendaMonth, agendaMonthLabel, agendaShortMonth, monthRange } from './episodeWorkspaceDates';
 import { useCareRead } from './useCareRead';
+import { TemporalDatePicker, TemporalSelect } from './TemporalPicker';
 
 const documentationStates = [
   ['pending', 'Por documentar', 'Documentar', 'warn'],
@@ -14,6 +15,11 @@ const documentationStates = [
 const documentationByState = Object.fromEntries(documentationStates.map(([id, label, action, tone]) => [id, { label, action, tone }]));
 const noteFilters = [
   ['', 'Todas'], ['pending', 'Por documentar'], ['draft', 'Borradores'], ['finalized', 'Finalizadas'], ['original', 'Originales privados'],
+];
+const temporalOptions = [['month', 'Mes específico'], ['range', 'Rango de fechas']];
+const notesPeriods = [['all', 'Todos los períodos'], ...temporalOptions];
+const appointmentsPeriods = [
+  ['all', 'Historial completo'], ...temporalOptions, ['upcoming', 'Próximas reservas'], ['recent', 'Actividad anterior'],
 ];
 const appointmentFilters = [
   ['', 'Todas'], ['pending', 'Pendientes'], ['completed', 'Completadas'], ['cancelled', 'Canceladas'],
@@ -144,30 +150,15 @@ export default function EpisodeHistory({ path, assignmentId, notes = false, onOp
   const appointments = read.data?.appointments;
   return <div className="care-history">
     <div className="care-history__controls">
-      <label className={'care-history__field' + (notes ? ' care-note-period' : '')}>
-        <span className={notes ? 'sr-only' : undefined}>Período</span>
-        <span className={notes ? 'care-note-period__control' : undefined}>
-          {notes && <CalendarDays size={18} aria-hidden="true" />}
-          <select className="care-control" value={period} onChange={event => changePeriod(setPeriod, event.target.value)}>
-            <option value="all">{notes ? 'Todos los períodos' : 'Historial completo'}</option>
-            <option value="month">Mes específico</option>
-            <option value="range">Rango de fechas</option>
-            {!notes && <><option value="upcoming">Próximas reservas</option><option value="recent">Actividad anterior</option></>}
-          </select>
-          {notes && <ChevronDown size={16} aria-hidden="true" />}
-        </span>
-      </label>
-      {period === 'month' && <label className="care-history__field">Mes y año
-        <input className="care-control" type="month" min="0001-01" max="9999-12" value={month}
-          onChange={event => changePeriod(setMonth, event.target.value)} />
-      </label>}
+      <TemporalSelect label="Período" value={period} options={notes ? notesPeriods : appointmentsPeriods}
+        onChange={value => changePeriod(setPeriod, value)} />
+      {period === 'month' && <TemporalDatePicker label="Mes y año" value={month} monthOnly
+        onChange={value => changePeriod(setMonth, value)} />}
       {period === 'range' && <>
-        <label className="care-history__field">Desde
-          <input className="care-control" type="date" value={from} onChange={event => changePeriod(setFrom, event.target.value)} />
-        </label>
-        <label className="care-history__field">Hasta
-          <input className="care-control" type="date" value={through} onChange={event => changePeriod(setThrough, event.target.value)} />
-        </label>
+        <TemporalDatePicker label="Desde" value={from} invalid={reversed}
+          onChange={value => changePeriod(setFrom, value)} />
+        <TemporalDatePicker label="Hasta" value={through} invalid={reversed}
+          onChange={value => changePeriod(setThrough, value)} />
       </>}
     </div>
 

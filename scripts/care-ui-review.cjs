@@ -460,6 +460,15 @@ async function main() {
     assert.equal(await professional.getByRole('tabpanel').count(), 1);
     assert.equal(await notesTab.getAttribute('aria-selected'), 'true');
     assert.deepEqual(requests, []);
+    const period = notesPanel.getByRole('button', { name: /^Período / });
+    await period.press('ArrowDown');
+    const periodMenu = notesPanel.getByRole('listbox', { name: 'Período' });
+    const allPeriods = periodMenu.getByRole('option', { name: 'Todos los períodos', exact: true });
+    await allPeriods.waitFor();
+    assert.equal(await allPeriods.evaluate(node => node === document.activeElement), true);
+    await professional.keyboard.press('Escape');
+    await periodMenu.waitFor({ state: 'hidden' });
+    assert.equal(await period.evaluate(node => node === document.activeElement), true);
     const month = notesPanel.locator('.care-note-group summary').first();
     await month.waitFor();
     if (await month.evaluate(node => node.parentElement.open)) await month.press('Enter');

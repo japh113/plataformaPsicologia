@@ -246,3 +246,12 @@ Se observaron ventanas de 34 segundos por pestaña. En el corte anterior, la com
 
 - Notas. [Mes actual y anteriores](evidence/estabilidad-4-2/notas-grupos-escritorio.png) · [Período y estado combinados](evidence/estabilidad-4-2/notas-filtros-combinados.png) · [Móvil](evidence/estabilidad-4-2/notas-movil.png)
 - Citas. [Tabla con los tres estados y Cancelar cita](evidence/estabilidad-4-2/citas-historial-escritorio.png) · [Profesional en móvil](evidence/estabilidad-4-2/citas-profesional-movil.png) · [Paciente en móvil](evidence/estabilidad-4-2/citas-paciente-movil.png)
+
+### Selectores temporales de Notas y Citas
+
+[`TemporalPicker.jsx`](../frontend/src/components/TemporalPicker.jsx) comparte el campo, los iconos y el panel para listas de opciones, mes y año y fechas individuales. Ambas vistas usan los mismos tokens y mantienen alineadas las etiquetas en una rejilla de ancho contenido. Los calendarios de sistema de `date` y `month` cambian con el navegador y su idioma. El componente usa Popover de HTML para mostrar paneles propios en español con cierre exterior y Escape. Los botones permiten elegir con teclado y tacto y devuelven el foco al campo al confirmar o cerrar con Escape. [Popover de HTML](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API/Using) · [Patrón de teclado para calendarios](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/examples/datepicker-dialog/)
+
+Para reutilizarlo, integra `TemporalSelect` con opciones y valor controlados o `TemporalDatePicker` con un valor `AAAA-MM`, `AAAA-MM-DD` o vacío. Usa `monthOnly` para elegir mes y año. `Hoy` y `Este mes` toman la fecha civil de Los Ángeles. El consumidor conserva la validación del rango y su coordinación de lecturas. `EpisodeHistory` mantiene los límites inclusivos y reinicia su cursor al elegir otro período. El alcance actual es Notas y el historial de Citas, incluida la vista del paciente.
+
+- Notas. [Opciones de período](evidence/selectores-4-2/notas-periodo.png) · [Mes y año](evidence/selectores-4-2/notas-mes.png) · [Calendario de rango](evidence/selectores-4-2/notas-calendario.png)
+- Citas. [Opciones del historial](evidence/selectores-4-2/citas-periodo.png) · [Mes y año](evidence/selectores-4-2/citas-mes.png) · [Período en móvil](evidence/selectores-4-2/citas-paciente-movil.png) · [Calendario del paciente en móvil](evidence/selectores-4-2/citas-rango-movil.png)
