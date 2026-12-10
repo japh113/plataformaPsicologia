@@ -164,12 +164,19 @@ function steps() {
   };
 }
 
-async function conclude(flow, hour, daysAgo, assignmentId) {
+async function conclude(flow, hour, daysAgo, { assignmentId, professionalName } = {}) {
   await focus(professional);
   if (current === 'CARE02') await screenshot('04-entrevista-recibida', professional);
+  const review = assignmentId && professional.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/admissions/consultations/' + assignmentId + '/care-review'
+      && response.request().method() === 'POST');
   await flow.click(professional, 'Confirmar entrevista para iniciar la atención');
+  if (review) assert.equal((await review).status(), 200);
   await professional.getByRole('heading', { name: 'Entrevista confirmada', exact: true }).waitFor();
   await focus(patient);
+  // CARE04 crosses a second agreement in another browser context. Open that
+  // agreement after the committed review instead of relying on focus polling.
+  if (professionalName) await openPatient(professionalName);
   await button(patient, 'Aceptar tratamiento').waitFor();
   if (current === 'CARE02') await screenshot('05-consentimiento-pendiente', patient);
   await flow.click(patient, 'Aceptar tratamiento');
@@ -272,7 +279,7 @@ async function main() {
       await button(patient, 'Revisar invitación').waitFor({ timeout: 1500 }).catch(() => {});
     }
     await summary(professional, /^Solicitudes registradas$/).waitFor();
-    assert.equal(await professional.getByRole('heading', { name: 'Mis Pacientes', exact: true }).count(), 1);
+    assert.equal(await professional.getByRole('heading', { name: 'Mis pacientes', exact: true }).count(), 1);
     assert.equal(await professional.getByText('Expedientes existentes', { exact: true }).count(), 0);
     await nav(patient).getByText('1 acción pendiente', { exact: true }).waitFor({ state: 'attached' });
     assert.equal(await patient.getByText('No tienes pendientes', { exact: true }).count(), 0);
@@ -296,10 +303,12 @@ async function main() {
     selectedPage = professional;
     const flow = steps();
     await button(nav(professional, true), 'Mis pacientes').click();
-    const linked = professional.getByRole('region', { name: 'Mis Pacientes' });
+    const linked = professional.getByRole('region', { name: 'Mis pacientes' });
     await focus(professional);
     await button(linked, 'Actualizar pacientes').click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
+    const legacy = summary(linked, /^Expedientes autorizados$/);
+    await legacy.click();
     const records = linked.getByRole('region', { name: 'Expedientes autorizados' });
     await records.getByRole('heading', { name: 'bq4', exact: true }).waitFor();
     await button(records, 'Expediente').click();
@@ -308,10 +317,16 @@ async function main() {
     await button(linked, 'Opciones de estado de atención').click();
     await linked.getByRole('menuitemradio', { name: 'Preatención', exact: true }).click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
+    await button(linked, 'Por documentar').click();
+    await linked.getByText('No hay atenciones para esta selección.').waitFor();
+    const chips = linked.getByRole('list', { name: 'Filtros activos' });
+    assert.equal(await chips.getByRole('button').count(), 2);
+    await button(chips, 'Quitar filtro Por documentar').click();
+    await linked.getByText('Siguiente paso', { exact: true }).waitFor();
     await button(linked, 'Opciones de estado de atención').click();
     await linked.getByRole('menuitemradio', { name: 'En tratamiento', exact: true }).click();
     await linked.getByText('No hay atenciones para esta selección.').waitFor();
-    await button(linked, 'Quitar filtro rápido').click();
+    await button(linked, 'Quitar filtro En tratamiento').click();
     const listPath = '**/api/admissions';
     await professional.route(listPath, route => route.fulfill({
       status: 403, headers: { 'access-control-allow-origin': '*' }, json: { message: 'Consulta ficticia no autorizada' },
@@ -320,7 +335,10 @@ async function main() {
     await linked.getByText('Próxima acción por confirmar.', { exact: true }).waitFor();
     assert.equal(await linked.getByText('Conteo por confirmar', { exact: true }).count(), 3);
     assert.equal(await linked.getByText('Siguiente paso', { exact: true }).count(), 0);
-    assert.equal(await records.getByRole('heading', { name: 'bq4', exact: true }).count(), 1);
+    await legacy.click();
+    const retainedRecord = records.getByRole('heading', { name: 'bq4', exact: true });
+    await retainedRecord.waitFor();
+    assert.equal(await retainedRecord.count(), 1);
     await professional.unroute(listPath);
     await button(linked, 'Actualizar pacientes').click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
@@ -442,7 +460,7 @@ async function main() {
     assert.equal(await professional.getByRole('tabpanel').count(), 1);
     assert.equal(await notesTab.getAttribute('aria-selected'), 'true');
     assert.deepEqual(requests, []);
-    await button(professional, 'Documentar sesión').click();
+    await notesPanel.getByRole('button', { name: /^Documentar sesión del / }).click();
     const editor = professional.getByRole('dialog', { name: 'Documentación de la sesión' });
     const evolution = editor.getByLabel('Evolución del paciente');
     await evolution.fill('Evolución ficticia reservada CARE03');
@@ -691,7 +709,7 @@ async function main() {
     await professional.locator('textarea').first().waitFor();
     for (const field of await professional.locator('textarea').all()) await field.fill('Declaración ficticia CARE04');
     await flow.click(professional, 'Registrar entrevista realizada');
-    const consentId = await conclude(flow, '11:00', 3, directedInterview.id);
+    const consentId = await conclude(flow, '11:00', 3, { assignmentId: directedInterview.id, professionalName: 'Profesional ficticio bp3' });
     assert.ok(typeof consentId === 'string' && consentId.length > 0);
     flow.assertCount(10);
     await tab(professional, 'Documentos').click();

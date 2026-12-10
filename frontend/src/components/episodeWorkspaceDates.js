@@ -51,3 +51,33 @@ export function episodeStartDisplay(startedAt, now = new Date()) {
     : 'Menos de un día';
   return { date, duration };
 }
+
+const monthLabel = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortMonth = new Intl.DateTimeFormat('es-MX', { month: 'short', timeZone: 'UTC' });
+
+export function agendaMonth(now = new Date()) {
+  return agendaDay.format(now).slice(0, 7);
+}
+
+export function monthRange(month) {
+  if (!/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
+  const from = month + '-01';
+  const last = new Date(from + 'T00:00:00Z');
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  return { from, through: last.toISOString().slice(0, 10) };
+}
+
+export function adjacentMonth(month, offset) {
+  const date = new Date(month + '-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999 ? date.toISOString().slice(0, 7) : null;
+}
+
+export function agendaMonthLabel(month) {
+  const label = monthLabel.format(new Date(month + '-01T00:00:00Z'));
+  return label[0].toLocaleUpperCase('es-MX') + label.slice(1);
+}
+
+export function agendaShortMonth(date) {
+  return shortMonth.format(new Date(date + 'T00:00:00Z'));
+}

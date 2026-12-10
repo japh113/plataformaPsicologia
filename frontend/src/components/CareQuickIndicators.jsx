@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUpRight, CalendarClock, ChevronDown, ClipboardList, UsersRound } from 'lucide-react';
+import { CalendarClock, Check, ChevronDown, ChevronRight, ClipboardList, UsersRound } from 'lucide-react';
 import { careQuickGroups, careQuickLabels } from '../utils/careQuickFilters';
 
 const icons = { status: UsersRound, documentation: ClipboardList, appointment: CalendarClock };
 
-export default function CareQuickIndicators({ filter, onFilter, counts }) {
+export default function CareQuickIndicators({ filters, onFilter, counts }) {
   const scope = useId();
   const grid = useRef(null);
   const [choices, setChoices] = useState({});
@@ -46,19 +46,20 @@ export default function CareQuickIndicators({ filter, onFilter, counts }) {
       const criterion = choices[id] ?? options[0][0];
       const text = careQuickLabels[criterion];
       const count = counts[criterion];
-      const selected = filter === criterion;
+      const selected = filters[id] === criterion;
       return <div key={id} className="care-indicator" data-tone={id} data-selected={selected}
         onBlur={event => { if (open === id && !event.currentTarget.contains(event.relatedTarget)) setOpen(null); }}>
         <button type="button" className="care-indicator__body" aria-pressed={selected} aria-label={text}
-          aria-describedby={scope + id + '-count'} onClick={() => { setOpen(null); onFilter(selected ? null : criterion); }}>
-          <Icon className="care-indicator__icon" size={19} aria-hidden="true" />
+          aria-describedby={scope + id + '-count'} onClick={() => { setOpen(null); onFilter(id, selected ? null : criterion); }}>
+          <span className="care-indicator__icon"><Icon size={23} aria-hidden="true" /></span>
+          <strong>{text}</strong>
           <span id={scope + id + '-count'} className="care-indicator__count">
             <span aria-hidden="true">{count ?? '—'}</span>
             <span className="sr-only">{count === null ? 'Conteo por confirmar' : count === 1 ? '1 atención' : count + ' atenciones'}</span>
           </span>
-          <strong>{text}</strong>
           <span className="care-indicator__action" aria-hidden="true">
-            {selected ? 'Quitar filtro' : 'Ver atenciones'} <ArrowUpRight size={14} />
+            {selected ? 'Quitar filtro' : 'Ver atenciones'}
+            {selected ? <Check size={16} /> : <ChevronRight size={16} />}
           </span>
         </button>
         <button id={scope + id + '-trigger'} type="button" className="care-indicator__trigger"
@@ -76,7 +77,7 @@ export default function CareQuickIndicators({ filter, onFilter, counts }) {
           {options.map(([key, option]) => <button key={key} type="button" role="menuitemradio"
             aria-checked={criterion === key} tabIndex={-1} onClick={() => {
               setChoices(previous => ({ ...previous, [id]: key }));
-              onFilter(key);
+              onFilter(id, key);
               closeMenu(id);
             }}>
             <span>{option}</span>

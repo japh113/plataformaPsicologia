@@ -15,12 +15,12 @@ export default function AppointmentWorkspaceSummary({ summary, professional, fea
 
   return <dl className={'care-metrics ' + (featured ? 'care-metrics--featured' : 'care-metrics--compact')} data-professional={professional}>
     <div className="care-metric care-metric--next">
-      <dt>{featured && <CalendarDays aria-hidden="true" />} Próxima consulta</dt>
+      <dt><CalendarDays aria-hidden="true" /> Próxima consulta</dt>
       <dd>{!summary || expired ? 'Por confirmar' : next ? agendaDate(next.date) : 'Sin cita programada'}</dd>
       {next && <dd className="care-metric__detail">{next.time} · Hora de Los Ángeles</dd>}
     </div>
     {professional && <div className="care-metric care-metric--last">
-      <dt>{featured && <CalendarCheck aria-hidden="true" />} Última sesión</dt>
+      <dt><CalendarCheck aria-hidden="true" /> Última sesión</dt>
       <dd>{!summary ? 'Por confirmar' : last ? elapsed[0].toUpperCase() + elapsed.slice(1) : 'Sin sesiones realizadas'}</dd>
       {last && <dd className="care-metric__detail">{agendaDate(last.date)}</dd>}
     </div>}

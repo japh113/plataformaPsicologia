@@ -352,6 +352,9 @@ function PatientCareCard({ name, stage, audience, children, linkStatus = 'Vincul
         <ClipboardList size={14} aria-hidden="true" />
         {stage.workspace.documentationPending === 1 ? '1 sesión por documentar' : stage.workspace.documentationPending + ' sesiones por documentar'}
       </p>}
+      {audience === 'professional' && stage.workspace.documentationPending === 0 && <p className="care-badge care-badge--success">
+        <Check size={14} aria-hidden="true" /> Documentación al día
+      </p>}
     </>}
     {audience && !stage?.workspace && <div className="space-y-1.5">
       {other && <p className="text-sm font-semibold care-muted">{audience === 'professional' ? 'En espera del paciente' : 'En espera de tu profesional'}</p>}
@@ -591,15 +594,16 @@ function Invitations({
   if (directory) {
     const links = overview.links.data;
     const stages = (links ?? []).map(item => ({ item, episodes: overview.forAgreement(item.agreementId) }));
-    const pendingUnknown = overview.incomplete || overview.links.incomplete || !Array.isArray(links)
-      || !Array.isArray(admissions.data) || (firstConsultationEnabled && !Array.isArray(consultations.data))
-      || stages.some(entry => !entry.episodes || entry.episodes.some(stage => stage.unavailable));
+    const incomplete = overview.incomplete || overview.links.incomplete || !Array.isArray(links)
+      || !Array.isArray(admissions.data) || (firstConsultationEnabled && !Array.isArray(consultations.data));
+    const pendingUnknown = incomplete || stages.some(entry => !entry.episodes || entry.episodes.some(stage => stage.unavailable));
     const rows = stages.map(({ item, episodes }) => ({
-      id: 'agreement-' + item.agreementId, name: item.displayName, status: 'agreement',
+      id: 'agreement-' + item.agreementId, name: item.displayName,
       episodes,
-      content: <PatientCareCard name={item.displayName} stage={pendingFirst(episodes, 'professional')} audience="professional" inTreatment={episodes?.some(stage => stage.phase === 'active')}>
+      render: matches => <PatientCareCard name={item.displayName} stage={pendingFirst(matches ?? episodes, 'professional')}
+        audience="professional" inTreatment={(matches ?? episodes)?.some(stage => stage.phase === 'active')}>
         <button type="button" className="care-button care-button--quiet" aria-label={`Abrir atención de ${item.displayName}`}
-          onClick={() => onAgreement({ id: item.agreementId })}>Abrir ficha <ChevronRight size={16} aria-hidden="true" /></button>
+          onClick={() => onAgreement({ id: item.agreementId, episodeId: matches ? pendingFirst(matches, 'professional')?.episodeId : undefined })}>Abrir ficha <ChevronRight size={16} aria-hidden="true" /></button>
       </PatientCareCard>,
     }));
     const receipts = [];
@@ -624,7 +628,7 @@ function Invitations({
     const error = action.error || loadError || overview.links.error || admissions.error || consultations.error;
     return <PatientsScreen currentUser={directory.currentUser} patients={directory.patients} onOpenPatient={directory.onOpenPatient}
       directory={{
-        ...directory, rows, pendingUnknown,
+        ...directory, rows, incomplete,
         receipts: receipts.length > 0 && <CareDisclosure label="Solicitudes registradas" keepMounted>
           <div className="space-y-3">{receipts}</div>
         </CareDisclosure>,
@@ -893,7 +897,7 @@ export default function BilateralInvitationsScreen({
     {['invitations', 'detail', 'agreement'].includes(page) && <Invitations key={page + ':' + (selection?.id ?? selection ?? '')}
       professional={professional} showAdmission={unified} overview={unified ? careOverview : null}
       receivedInvitations={receivedInvitations} registered={registered && page === 'invitations'}
-      followUp={followUp} upcoming={upcoming} initialEpisode={initialEpisode}
+      followUp={followUp} upcoming={upcoming} initialEpisode={page === 'agreement' ? selection?.episodeId ?? initialEpisode : undefined}
       selectedAgreement={page === 'agreement' ? selection : null} selectedInvitation={page === 'detail' ? selection : null}
       onInvitation={id => open('detail', id)} onAgreement={agreement => open('agreement', agreement)} />}
     <p className="text-sm text-slate-600">Entorno de ensayo con cuentas ficticias y entrega simulada.</p>

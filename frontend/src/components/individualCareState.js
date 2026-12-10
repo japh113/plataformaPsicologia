@@ -94,6 +94,7 @@ export function agreementCare(agreementId, assignments, consultations, professio
       || (item.episodeStatus !== detail.status && detail.status !== 'withdrawn'));
     if (mismatched || (firstConsultationEnabled && item.id && !detail && item.state !== 'revoked')) return { unavailable: true };
     return {
+      episodeId: item.episodeId,
       ...careChecklist(item, detail, professional, firstConsultationEnabled ? 'loaded' : 'disabled'),
       ...(detail?.workspace ? { workspace: detail.workspace } : {}),
     };

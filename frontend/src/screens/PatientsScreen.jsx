@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, CalendarDays, FileText, CheckSquare, SlidersHorizontal } from 'lucide-react';
+import { Search, CalendarDays, FileText, CheckSquare, X } from 'lucide-react';
 import CareQuickIndicators from '../components/CareQuickIndicators';
-import { careQuickCounts, careQuickCriteria, careQuickLabels } from '../utils/careQuickFilters';
+import { CareDisclosure } from '../components/CareDisclosure';
+import { careEpisodeMatch, careQuickCounts, careQuickCriteria, careQuickGroups, careQuickLabels, careRowMatch } from '../utils/careQuickFilters';
 import { getRiskColor } from '../utils/risk';
 
 const getPatientStatusClasses = (status) => (
@@ -55,7 +56,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
   const [summaryFilter, setSummaryFilter] = useState('todos');
   const isPsychologist = currentUser?.role === 'psychologist';
   const careRows = directory?.rows ?? [];
-  const [careFilter, setCareFilter] = useState(null);
+  const [careFilters, setCareFilters] = useState({});
   const [now, setNow] = useState(() => Date.now());
   const hasCareDirectory = Boolean(directory);
   useEffect(() => {
@@ -99,11 +100,22 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
               : !patient.ultimaSesion || !(patient.sesiones || []).length;
       return matchesQuery && matchesRisk && matchesStatus && matchesSummary;
   });
-  const matchingCare = careRows.filter(row => normalizeSearch(row.name).includes(term))
-    .map(row => ({ ...row, criteria: careQuickCriteria(row.episodes, now) }));
-  const careCounts = careQuickCounts(matchingCare.map(row => row.criteria), directory?.pendingUnknown);
-  const filteredCare = careFilter ? matchingCare.filter(row => row.criteria[careFilter] === true) : matchingCare;
-  const careResultsPending = directory?.pendingUnknown || (careFilter && careCounts[careFilter] === null);
+  const matchingCare = careRows.filter(row => normalizeSearch(row.name).includes(term)).map(row => ({
+    ...row, criteria: (row.episodes ?? [null]).map(stage => careQuickCriteria(stage, now)),
+  }));
+  const hasCareFilters = Object.keys(careFilters).length > 0;
+  const careCounts = careQuickCounts(matchingCare.map(row => row.criteria), directory?.incomplete, careFilters);
+  const results = matchingCare.map(row => ({ ...row, match: careRowMatch(row.criteria, careFilters) }));
+  const filteredCare = hasCareFilters ? results.filter(row => row.match === true) : results;
+  const careResultsPending = directory?.incomplete || (hasCareFilters && results.some(row => row.match === null));
+  const changeCareFilter = (group, criterion) => {
+    setCareFilters(previous => {
+      const next = { ...previous };
+      if (criterion) next[group] = criterion;
+      else delete next[group];
+      return next;
+    });
+  };
 
   const handleSummaryFilter = (nextFilter) => {
     setSummaryFilter((currentFilter) => (currentFilter === nextFilter ? 'todos' : nextFilter));
@@ -114,7 +126,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
     setRiskFilter('todos');
     setStatusFilter('todos');
     setSummaryFilter('todos');
-    setCareFilter(null);
+    setCareFilters({});
   };
 
   const recordFilters = <>
@@ -149,12 +161,74 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
             )}
   </>;
 
+  const recordList = <>
+    {filteredPatients.map((patient) => (
+      <div key={patient.id} className="rounded-xl border border-gray-200 bg-white p-4 hover:shadow-sm transition">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-3 flex-wrap">
+              <h3 className="font-bold text-gray-900">{patient.nombre}</h3>
+              {isPsychologist && (
+                <span className={`px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border uppercase ${getRiskColor(patient.riesgo)}`}>
+                  Riesgo {patient.riesgo}
+                </span>
+              )}
+              <span className={`px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border uppercase ${getPatientStatusClasses(patient.estado || 'activo')}`}>
+                {patient.estado || 'activo'}
+              </span>
+              {!!(patient.tareas || []).some((task) => !task.completada) && (
+                <span className="px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border border-indigo-200 bg-indigo-50 text-indigo-700">
+                  {(patient.tareas || []).filter((task) => !task.completada).length} tarea(s) pendiente(s)
+                </span>
+              )}
+              {!patient.ultimaSesion && (
+                <span className="px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border border-amber-200 bg-amber-50 text-amber-700">
+                  Sin notas clinicas
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-gray-500 mt-1">{getPatientSubtitle(patient)}</p>
+            <p className="text-xs text-gray-400 mt-2">Ultima nota clinica: {patient.ultimaSesion || 'Sin notas clinicas registradas'}</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 w-full md:w-auto">
+            <button
+              onClick={() => onOpenPatient(patient)}
+              className="px-3 py-2 bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100 transition text-sm font-medium inline-flex items-center justify-center"
+            >
+              <FileText size={16} className="mr-2" /> {isPsychologist ? 'Expediente' : 'Ver Detalle'}
+            </button>
+            <button
+              onClick={() => onOpenPatient(patient)}
+              className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition text-sm font-medium inline-flex items-center justify-center"
+            >
+              <CalendarDays size={16} className="mr-2" /> Nota clinica
+            </button>
+            <button
+              onClick={() => onOpenPatient(patient)}
+              className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition text-sm font-medium inline-flex items-center justify-center"
+            >
+              <CheckSquare size={16} className="mr-2" /> Tareas
+            </button>
+          </div>
+        </div>
+      </div>
+    ))}
+
+    {filteredPatients.length === 0 && !directory?.clinicalUnknown && (
+      <div className="rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-6 text-center">
+        <p className="text-sm font-semibold text-slate-700">{directory ? 'No hay expedientes para esta selección.' : emptyState.title}</p>
+        {!directory && <p className="mt-2 text-sm text-gray-500">{emptyState.description}</p>}
+      </div>
+    )}
+  </>;
+
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       <div className={directory ? 'flex flex-wrap items-start justify-between gap-3' : undefined}>
         <div>
           <h2 id={directory?.headingId} ref={directory?.headingRef} tabIndex={directory ? -1 : undefined}
-            className={directory ? 'care-page-title' : 'text-xl md:text-2xl font-bold text-gray-800'}>{isPsychologist ? 'Mis Pacientes' : 'Mi Seguimiento'}</h2>
+            className={directory ? 'care-page-title' : 'text-xl md:text-2xl font-bold text-gray-800'}>{isPsychologist ? (directory ? 'Mis pacientes' : 'Mis Pacientes') : 'Mi Seguimiento'}</h2>
           <p className={directory ? 'mt-2 text-sm care-muted' : 'text-sm md:text-base text-gray-500'}>
             {directory ? 'Consulta tus atenciones y expedientes autorizados.' : isPsychologist ? 'Busca expedientes, prioriza riesgo y abre acciones rápidas.' : 'Consulta tu perfil, tu motivo de atención y tu progreso actual.'}
           </p>
@@ -162,7 +236,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
         {directory?.headerAction}
       </div>
 
-      {directory && <CareQuickIndicators filter={careFilter} onFilter={setCareFilter} counts={careCounts} />}
+      {directory && <CareQuickIndicators filters={careFilters} onFilter={changeCareFilter} counts={careCounts} />}
       {isPsychologist && !directory && (
         <section className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           <button type="button" onClick={() => handleSummaryFilter('high_risk')} className={`rounded-2xl border p-4 text-left transition ${summaryFilter === 'high_risk' ? 'border-rose-400 bg-rose-100 ring-2 ring-rose-200' : 'border-rose-200 bg-rose-50 hover:bg-rose-100/70'}`}>
@@ -198,7 +272,7 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
             </div>
             {!directory && <>{recordFilters}</>}
             {directory?.refreshAction}
-            {directory && (hasActiveFilters || careFilter) &&
+            {directory && (hasActiveFilters || hasCareFilters) &&
               <button type="button" className="care-button care-button--quiet" onClick={clearFilters}>Limpiar filtros</button>}
           </div>
         )}
@@ -207,91 +281,34 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
         {directory && <section aria-label="Atenciones por episodio" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="care-panel-heading">{careFilter ? careQuickLabels[careFilter] : 'Todas las atenciones'}</h3>
+              <h3 className="care-panel-heading">{hasCareFilters || term ? 'Atenciones coincidentes' : 'Todas las atenciones'}</h3>
               <p role="status" className="text-sm care-muted">
                 {!filteredCare.length && careResultsPending ? 'Resultados por confirmar'
                   : filteredCare.length + (filteredCare.length === 1 ? ' atención' : ' atenciones')
                     + (careResultsPending ? (filteredCare.length === 1 ? ' confirmada' : ' confirmadas') : '')}
               </p>
             </div>
-            {careFilter && <button type="button" className="care-button care-button--quiet"
-              onClick={() => setCareFilter(null)}>Quitar filtro rápido</button>}
           </div>
+          {hasCareFilters && <ul aria-label="Filtros activos" className="care-filter-chips">
+            {careQuickGroups.filter(({ id }) => careFilters[id]).map(({ id }) => <li key={id}>
+              <button className="care-filter-chip" type="button" onClick={() => changeCareFilter(id, null)}
+                aria-label={'Quitar filtro ' + careQuickLabels[careFilters[id]]}>
+                {careQuickLabels[careFilters[id]]}<X size={14} aria-hidden="true" />
+              </button>
+            </li>)}
+          </ul>}
           {filteredCare.length > 0 && <div className="app-card-grid--bounded">
-            {filteredCare.map(row => <div key={row.id} className="min-w-0">{row.content}</div>)}
+            {filteredCare.map(row => <div key={row.id} className="min-w-0">{row.render(hasCareFilters ? row.episodes?.filter((_, index) =>
+              careEpisodeMatch(row.criteria[index], careFilters) === true) : undefined)}</div>)}
           </div>}
           {!filteredCare.length && !careResultsPending && <p className="care-empty">No hay atenciones para esta selección.</p>}
         </section>}
-        <section aria-label={directory ? 'Expedientes autorizados' : undefined} className="space-y-3">
-          {directory && <div className="border-t border-slate-100 pt-4">
-            <h3 className="font-bold text-slate-900">Expedientes</h3>
-            <details className="mt-2">
-              <summary className="flex min-h-10 w-fit cursor-pointer items-center gap-2 rounded-lg px-2 text-sm font-semibold text-indigo-800">
-                <SlidersHorizontal size={16} aria-hidden="true" /> Más filtros de expediente
-              </summary>
-              <div className="mt-2 flex flex-wrap gap-2">{recordFilters}</div>
-            </details>
-          </div>}
-          {filteredPatients.map((patient) => (
-            <div key={patient.id} className="rounded-xl border border-gray-200 bg-white p-4 hover:shadow-sm transition">
-              <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <h3 className="font-bold text-gray-900">{patient.nombre}</h3>
-                    {isPsychologist && (
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border uppercase ${getRiskColor(patient.riesgo)}`}>
-                        Riesgo {patient.riesgo}
-                      </span>
-                    )}
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border uppercase ${getPatientStatusClasses(patient.estado || 'activo')}`}>
-                      {patient.estado || 'activo'}
-                    </span>
-                    {!!(patient.tareas || []).some((task) => !task.completada) && (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border border-indigo-200 bg-indigo-50 text-indigo-700">
-                        {(patient.tareas || []).filter((task) => !task.completada).length} tarea(s) pendiente(s)
-                      </span>
-                    )}
-                    {!patient.ultimaSesion && (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] md:text-xs font-bold border border-amber-200 bg-amber-50 text-amber-700">
-                        Sin notas clinicas
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm text-gray-500 mt-1">{getPatientSubtitle(patient)}</p>
-                  <p className="text-xs text-gray-400 mt-2">Ultima nota clinica: {patient.ultimaSesion || 'Sin notas clinicas registradas'}</p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 w-full md:w-auto">
-                  <button
-                    onClick={() => onOpenPatient(patient)}
-                    className="px-3 py-2 bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100 transition text-sm font-medium inline-flex items-center justify-center"
-                  >
-                    <FileText size={16} className="mr-2" /> {isPsychologist ? 'Expediente' : 'Ver Detalle'}
-                  </button>
-                  <button
-                    onClick={() => onOpenPatient(patient)}
-                    className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition text-sm font-medium inline-flex items-center justify-center"
-                  >
-                    <CalendarDays size={16} className="mr-2" /> Nota clinica
-                  </button>
-                  <button
-                    onClick={() => onOpenPatient(patient)}
-                    className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition text-sm font-medium inline-flex items-center justify-center"
-                  >
-                    <CheckSquare size={16} className="mr-2" /> Tareas
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-
-          {filteredPatients.length === 0 && !directory?.clinicalUnknown && (
-            <div className="rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-6 text-center">
-              <p className="text-sm font-semibold text-slate-700">{directory ? 'No hay expedientes para esta selección.' : emptyState.title}</p>
-              {!directory && <p className="mt-2 text-sm text-gray-500">{emptyState.description}</p>}
-            </div>
-          )}
-        </section>
+        {directory ? patients.length > 0 && <CareDisclosure label="Expedientes autorizados" icon={FileText} keepMounted>
+          <section aria-label="Expedientes autorizados" className="space-y-3">
+            <div className="flex flex-wrap gap-2">{recordFilters}</div>
+            {recordList}
+          </section>
+        </CareDisclosure> : <section className="space-y-3">{recordList}</section>}
         {directory?.receipts}
       </div>
     </div>

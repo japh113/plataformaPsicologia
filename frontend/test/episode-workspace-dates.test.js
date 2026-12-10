@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { elapsedSince, episodeStartDisplay } from '../src/components/episodeWorkspaceDates.js';
+import { adjacentMonth, agendaMonth, agendaMonthLabel, elapsedSince, episodeStartDisplay, monthRange } from '../src/components/episodeWorkspaceDates.js';
 
 test('elapsed session dates use the agenda civil day across midnight and DST', () => {
   assert.equal(elapsedSince('2026-03-08', new Date('2026-03-09T06:59:59Z')), 'hoy');
@@ -31,4 +31,17 @@ test('episode start stays unavailable for absent, undated or future activation d
   for (const start of [undefined, null, '', '2026-12-08', '2026-12-08T12:00:00', 'invalid', '2026-12-08T20:00:01Z']) {
     assert.equal(episodeStartDisplay(start, now), null);
   }
+});
+
+test('history month bounds are civil dates in the agenda zone and include leap days', () => {
+  assert.equal(agendaMonth(new Date('2027-01-01T03:00:00Z')), '2026-12');
+  assert.deepEqual(monthRange('2028-02'), { from: '2028-02-01', through: '2028-02-29' });
+  assert.deepEqual(monthRange('2027-02'), { from: '2027-02-01', through: '2027-02-28' });
+  assert.equal(monthRange('2027-13'), null);
+  assert.equal(monthRange('0000-01'), null);
+  assert.equal(adjacentMonth('2026-12', 1), '2027-01');
+  assert.equal(adjacentMonth('2027-01', -1), '2026-12');
+  assert.equal(adjacentMonth('0001-01', -1), null);
+  assert.equal(adjacentMonth('9999-12', 1), null);
+  assert.match(agendaMonthLabel('2026-12'), /^Diciembre.*2026$/);
 });
