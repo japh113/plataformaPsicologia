@@ -48,6 +48,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   const [openBooking, setOpenBooking] = useState(false);
   const [note, setNote] = useState('');
   const generation = useRef(0);
+  const checking = useRef(false);
   const bookingAttempt = useRef(null);
   const [uncertainBooking, setUncertainBooking] = useState(null);
   const path = '/admissions/consultations/' + assignmentId;
@@ -148,20 +149,24 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     if (confirmed) void submit(confirmation.operation, confirmation.payload);
   };
 
-  const reload = async () => {
+  const reload = async (background = false) => {
     const current = ++generation.current;
-    setBusy(true);
+    if (background) checking.current = true;
+    else setBusy(true);
     setError('');
     try {
       await load(current);
     } catch (failure) {
       report(failure, current);
     } finally {
-      if (current === generation.current) setBusy(false);
+      if (background) checking.current = false;
+      else if (current === generation.current) setBusy(false);
     }
   };
 
-  useVisibleCareRefresh(() => { if (!busy) return reload(); }, contextual, 8000);
+  useVisibleCareRefresh(() => {
+    if (!busy && !checking.current) return reload(Boolean(detail));
+  }, contextual, 8000);
 
   if (contextual && detail?.status === 'prepared' && (!detail.sufficiencyId
     || waitingForPatient(detail, professional))) return null;
@@ -205,7 +210,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   return <section className="min-w-0 space-y-4" aria-label="Estado de la primera consulta">
     {error && !(contextual && showBooking && professional && !uncertainBooking) && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
     {!detail && !error && <p role="status" className="care-feedback care-loading">Consultando el estado de la atención…</p>}
-    {(!contextual || error) && <button type="button" className={field} disabled={busy} onClick={reload}>{contextual ? 'Reintentar consulta de atención' : 'Actualizar episodio'}</button>}
+    {(!contextual || error) && <button type="button" className={field} disabled={busy} onClick={() => void reload()}>{contextual ? 'Reintentar consulta de atención' : 'Actualizar episodio'}</button>}
     {detail && <>
       {!contextual && <p>Episodio {detail.episodeId} · {detail.professionalName} · {statusLabels[detail.status]}</p>}
       {detail.status === 'prepared' && <>

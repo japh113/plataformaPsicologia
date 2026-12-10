@@ -236,3 +236,13 @@ Capturas del corte previo de indicadores y Directorio.
 
 - Indicadores. [Escritorio](evidence/cierre-4-2/mis-pacientes-indicadores.png) · [Menú contextual](evidence/cierre-4-2/menu-documentacion.png) · [Filtro seleccionado](evidence/cierre-4-2/filtro-rapido-seleccionado.png) · [Filtro y búsqueda](evidence/cierre-4-2/resultados-filtrados.png) · [Sin coincidencias](evidence/cierre-4-2/sin-coincidencias.png) · [Móvil](evidence/cierre-4-2/mis-pacientes-movil.png)
 - Superficies. [Ficha activa](evidence/cierre-4-2/ficha-activa.png) · [Directorio centrado en escritorio](evidence/cierre-4-2/directorio-centrado-2560.png) · [Directorio en móvil](evidence/cierre-4-2/directorio-movil.png)
+
+
+### Estabilidad de la ficha y presentación de Notas y Citas
+
+En la demo, abre bq5 con la cuenta profesional. **Notas** abre el mes actual si está en la página y contrae los anteriores. Puedes desplegar un grupo con Enter, combinar el selector de período con los botones de estado y avanzar de página. **Citas** conserva una columna de acciones en escritorio y coloca los botones debajo de los datos de su fila en pantallas estrechas. Los filtros y grupos se mantienen durante la revalidación del mismo historial.
+
+Se observaron ventanas de 34 segundos por pestaña. En el corte anterior, la comprobación de consulta cada ocho segundos deshabilitaba controles en Resumen y trataba cada respuesta como una consulta inicial del historial abierto. Notas y Citas mostraron cuatro cargas visibles por ventana. La entrevista desplegada en Documentos reemplazaba su contenido al consultar de nuevo. El ajuste actualiza los datos en el mismo ámbito, conserva su contenido durante la comprobación y lo retira si la lectura falla, cambia de ámbito o deja de estar autorizada. Se observó el mismo ritmo de revalidación en consulta e historial. La lectura bilateral que solo usan los listados pasó de diez peticiones en las cuatro ventanas profesionales a cero. [Medición por pestaña](evidence/estabilidad-4-2/revalidacion.json)
+
+- Notas. [Mes actual y anteriores](evidence/estabilidad-4-2/notas-grupos-escritorio.png) · [Período y estado combinados](evidence/estabilidad-4-2/notas-filtros-combinados.png) · [Móvil](evidence/estabilidad-4-2/notas-movil.png)
+- Citas. [Tabla con los tres estados y Cancelar cita](evidence/estabilidad-4-2/citas-historial-escritorio.png) · [Profesional en móvil](evidence/estabilidad-4-2/citas-profesional-movil.png) · [Paciente en móvil](evidence/estabilidad-4-2/citas-paciente-movil.png)

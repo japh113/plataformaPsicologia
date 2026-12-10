@@ -460,6 +460,21 @@ async function main() {
     assert.equal(await professional.getByRole('tabpanel').count(), 1);
     assert.equal(await notesTab.getAttribute('aria-selected'), 'true');
     assert.deepEqual(requests, []);
+    const month = notesPanel.locator('.care-note-group summary').first();
+    await month.waitFor();
+    if (await month.evaluate(node => node.parentElement.open)) await month.press('Enter');
+    await month.focus();
+    const group = await month.elementHandle();
+    try {
+      const history = await professional.waitForResponse(response => response.request().method() === 'GET'
+        && new URL(response.url()).pathname === path.replace(/\/save-session-draft$/, '/history'));
+      assert.equal(history.status(), 200);
+      assert.equal(await group.evaluate(node => node.isConnected && node === document.activeElement && !node.parentElement.open), true,
+        'CARE03: automatic revalidation preserves the document group and keyboard focus');
+    } finally {
+      await group.dispose();
+    }
+    await month.press('Enter');
     await notesPanel.getByRole('button', { name: /^Documentar sesión del / }).click();
     const editor = professional.getByRole('dialog', { name: 'Documentación de la sesión' });
     const evolution = editor.getByLabel('Evolución del paciente');

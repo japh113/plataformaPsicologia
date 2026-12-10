@@ -471,10 +471,11 @@ function Invitations({
   const patientOverview = !professional && !selectedAgreement && !selectedInvitation && showAdmission;
   const { admissions, consultations } = overview ?? {};
   const linked = useCareRead(professional && selectedAgreement ? base + '/linked-patients' : null);
-  const careContext = useCareRead(showAdmission && (directory || patientOverview || selectedAgreement) ? base + '/care-context' : null);
+  const showCareContext = showAdmission && (directoryActive || patientOverview);
+  const careContext = useCareRead(showCareContext ? base + '/care-context' : null);
   const sent = useCareRead(directory ? base + '/sent' : null);
   useVisibleCareRefresh(() => { if (!linked.loading) return linked.reload(true); }, Boolean(professional && selectedAgreement));
-  useVisibleCareRefresh(() => { if (!careContext.loading) return careContext.reload(true); }, showAdmission);
+  useVisibleCareRefresh(() => { if (!careContext.loading) return careContext.reload(true); }, showCareContext);
   useVisibleCareRefresh(() => { if (!sent.loading) return sent.reload(true); }, directoryActive, 12000);
 
   function refreshLists() {

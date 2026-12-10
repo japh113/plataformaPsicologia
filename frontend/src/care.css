@@ -749,7 +749,7 @@
   padding-block: .43rem;
   font-size: .87rem;
 }
-.care-history-note + .care-history-note, .care-history-appointments > li + li { border-block-start: 1px solid var(--care-line); }
+.care-history-note + .care-history-note { border-block-start: 1px solid var(--care-line); }
 .care-history-note .care-badge { margin-block-start: .22rem; }
 .care-history-date {
   display: grid;
@@ -764,21 +764,114 @@
 }
 .care-history-date strong { font-size: 1.2rem; color: var(--care-ink); }
 .care-badge--plum { background: var(--care-plum-soft); color: var(--care-plum-deep); }
-.care-history-appointments > li, .care-history-column-labels {
-  display: grid;
-  grid-template-columns: minmax(4.4rem, .65fr) minmax(0, 1.5fr) auto;
+.care-note-period__control { position: relative; display: grid; min-width: 0; }
+.care-note-period__control > svg {
+  position: absolute;
+  align-self: center;
+  color: var(--care-plum);
+  pointer-events: none;
+}
+.care-note-period__control > svg:first-child { inset-inline-start: .9rem; }
+.care-note-period__control > svg:last-child { inset-inline-end: .9rem; }
+.care-note-period__control .care-control {
+  appearance: none;
+  inline-size: 100%;
+  border-color: var(--care-line);
+  border-radius: 99px;
+  padding-inline: 2.65rem;
+  background: var(--care-white);
+  cursor: pointer;
+  transition: background-color var(--care-time), border-color var(--care-time);
+}
+.care-note-period__control .care-control:hover,
+.care-note-period__control .care-control:focus { border-color: var(--care-plum); }
+@supports (appearance: base-select) {
+  .care-note-period__control .care-control,
+  .care-note-period__control .care-control::picker(select) { appearance: base-select; }
+  .care-note-period__control .care-control::picker-icon { display: none; }
+  .care-note-period__control .care-control::picker(select) {
+    margin-block-start: .3rem;
+    padding: .24rem;
+    border: 1px solid var(--care-line);
+    border-radius: .75rem;
+    color: var(--care-ink);
+    background: var(--care-white);
+    box-shadow: var(--care-shadow);
+  }
+  .care-note-period__control option {
+    min-height: 2.75rem;
+    align-items: center;
+    border-radius: .45rem;
+    padding-inline: .6rem;
+  }
+  .care-note-period__control option:is(:checked, :hover, :focus-visible) {
+    color: var(--care-plum-deep);
+    background: var(--care-plum-soft);
+  }
+}
+.care-note-group__month {
+  display: inline-flex;
   align-items: center;
-  gap: .5rem;
-  padding: .55rem 0;
+  gap: .45rem;
+}
+.care-note-group__month svg { flex: none; }
+.care-note-group[open] > summary .care-note-group__month svg { transform: none; }
+.care-history-time { display: block; font-size: .78rem; }
+
+.care-appointments-history { min-width: 0; container-type: inline-size; }
+.care-appointments-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 .22rem;
+  text-align: start;
   font-size: .86rem;
 }
-.care-history-column-labels { color: var(--care-muted); font-size: .76rem; border-block-end: 1px solid var(--care-line); }
-.care-history-column-labels > :last-child { text-align: end; }
-.care-history-time { display: block; font-size: .78rem; }
-.care-history-status { justify-self: end; }
-.care-history-actions { grid-column: 2 / -1; }
-@media (min-width: 48rem) {
-  .care-history-appointments > li, .care-history-column-labels { grid-template-columns: minmax(6.5rem, .72fr) minmax(0, 1.5fr) minmax(6.25rem, .65fr); }
-  .care-history-status { justify-self: start; }
-  .care-history-column-labels > :last-child { text-align: start; }
+.care-appointments-table th {
+  padding: .45rem .65rem;
+  background: color-mix(in srgb, var(--care-plum-soft) 50%, var(--care-white));
+  color: var(--care-muted);
+  font-size: .76rem;
+  font-weight: 650;
+  text-align: start;
+}
+.care-appointments-table td { padding: .5rem .65rem; min-width: 0; vertical-align: middle; }
+.care-appointments-table tbody tr { transition: background-color var(--care-time); }
+.care-appointments-table tbody tr:nth-child(odd) { background: color-mix(in srgb, var(--care-paper) 60%, transparent); }
+.care-appointments-table tbody tr:focus-within,
+.care-appointments-table tbody tr:hover { background: color-mix(in srgb, var(--care-plum-soft) 42%, var(--care-white)); }
+.care-appointments-table :is(th, td):first-child { border-start-start-radius: .5rem; border-end-start-radius: .5rem; }
+.care-appointments-table :is(th, td):last-child { border-start-end-radius: .5rem; border-end-end-radius: .5rem; }
+.care-appointments-table td[data-actionable="false"] { color: var(--care-muted); }
+.care-appointments-table__actions :is(.care-sensitive, .care-appointment-action) { padding-inline: .65rem; font-size: .8rem; }
+@container (min-width: 38rem) {
+  .care-appointments-table { table-layout: fixed; }
+  .care-appointments-table col:nth-child(1) { width: 21%; }
+  .care-appointments-table col:nth-child(3) { width: 19%; }
+  .care-appointments-table col:nth-child(4) { width: clamp(9rem, 24%, 17rem); }
+}
+@container (max-width: 37.99rem) {
+  .care-appointments-table, .care-appointments-table :is(thead, tbody) { display: block; }
+  .care-appointments-table colgroup { display: none; }
+  .care-appointments-table tr {
+    display: grid;
+    grid-template-columns: minmax(4.15rem, .95fr) minmax(0, 1.1fr) auto;
+    align-items: center;
+    border-radius: .5rem;
+    margin-block-end: .22rem;
+  }
+  .care-appointments-table thead tr { background: color-mix(in srgb, var(--care-plum-soft) 50%, var(--care-white)); }
+  .care-appointments-table th { padding-inline: .38rem; background: transparent; }
+  .care-appointments-table td { padding-inline: .38rem; }
+  .care-appointments-table :is(th:last-child, td[data-actionable="false"]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .care-appointments-table__status { justify-self: end; }
+  .care-appointments-table thead th:nth-child(3) { text-align: end; }
+  .care-appointments-table td[data-actionable="true"] { grid-column: 2 / -1; padding-block-start: 0; }
 }
