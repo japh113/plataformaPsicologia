@@ -14,6 +14,7 @@ import { CareDisclosure, SensitiveAction } from '../components/CareDisclosure';
 import IndividualCare from '../components/IndividualCare';
 import { TreatmentWithdrawals } from '../components/FirstConsultation';
 import { useCareRead } from '../components/useCareRead';
+import { isTransientCareRead } from '../components/careReadFailure';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { careActionLabel, firstConsultationEnabled, unifiedCareEnabled } from '../components/individualCareState';
 import PatientsScreen from './PatientsScreen';
@@ -471,6 +472,11 @@ function Invitations({
   const patientOverview = !professional && !selectedAgreement && !selectedInvitation && showAdmission;
   const { admissions, consultations } = overview ?? {};
   const linked = useCareRead(professional && selectedAgreement ? base + '/linked-patients' : null);
+  const [hadLinkedDetail, setHadLinkedDetail] = useState(false);
+  const linkedDetail = professional && selectedAgreement && linked.data?.find(item => item.agreementId === selectedAgreement.id);
+  const linkRecoverable = hadLinkedDetail && !linked.data
+    && (linked.loading || (linked.error && isTransientCareRead(linked.status)));
+  if (Boolean(linkedDetail) !== hadLinkedDetail && !linkRecoverable) setHadLinkedDetail(Boolean(linkedDetail));
   const showCareContext = showAdmission && (directoryActive || patientOverview);
   const careContext = useCareRead(showCareContext ? base + '/care-context' : null);
   const sent = useCareRead(directory ? base + '/sent' : null);
@@ -724,9 +730,9 @@ function Invitations({
       {acceptedAwaitingAgreement && !loadError && !overview?.links.error &&
         <p role="status">Actualizando los acuerdos de las invitaciones aceptadas…</p>}
       {selectedAgreement && agreements && !agreements.length && <p role="status">El acuerdo ya no está disponible.</p>}
-      {selectedAgreement && (!professional || !linked.loading || linked.data) && agreements?.map(agreement => {
-        const name = professional ? linked.data?.find(item => item.agreementId === agreement.id)?.displayName : agreement.professionalName;
-        if (showAdmission && professional && !name) return <p key={agreement.id} role="status" className={card}>La ficha ya no está disponible.</p>;
+      {selectedAgreement && (!professional || !linked.loading || linked.data || (showAdmission && linkRecoverable)) && agreements?.map(agreement => {
+        const name = professional ? linkedDetail?.displayName : agreement.professionalName;
+        if (showAdmission && professional && !name && !linkRecoverable) return <p key={agreement.id} role="status" className={card}>La ficha ya no está disponible.</p>;
         const manageAgreement = manageLink(agreement);
         const terms = showAdmission
           ? <><p className="text-sm font-medium text-slate-700">Invitación aceptada el {formatDate(agreement.completedAt)}</p><Terms value={agreement} /></>
@@ -749,7 +755,7 @@ function Invitations({
             </div>
           </header>}
           {showAdmission ? <IndividualCare key={agreement.id} agreement={agreement} professional={professional}
-            initialEpisode={initialEpisode} overview={overview} manageAgreement={manageAgreement} agreementTerms={terms} profile={profile} /> : <>
+            initialEpisode={initialEpisode} overview={overview} linkVerified={!professional || Boolean(name)} onVerifyLink={linked.reload} manageAgreement={manageAgreement} agreementTerms={terms} profile={profile} /> : <>
             {terms}
             {manageAgreement && <CareDisclosure label="Gestionar vinculación">{manageAgreement}</CareDisclosure>}
           </>}

@@ -255,3 +255,11 @@ Para reutilizarlo, integra `TemporalSelect` con opciones y valor controlados o `
 
 - Notas. [Opciones de período](evidence/selectores-4-2/notas-periodo.png) · [Mes y año](evidence/selectores-4-2/notas-mes.png) · [Calendario de rango](evidence/selectores-4-2/notas-calendario.png)
 - Citas. [Opciones del historial](evidence/selectores-4-2/citas-periodo.png) · [Mes y año](evidence/selectores-4-2/citas-mes.png) · [Período en móvil](evidence/selectores-4-2/citas-paciente-movil.png) · [Calendario del paciente en móvil](evidence/selectores-4-2/citas-rango-movil.png)
+
+### Recuperación del editor de sesión
+
+El editor conserva en memoria sus cambios y el intento de escritura mientras se verifica el mismo ámbito de sesión, profesional, episodio, asignación y cita. Durante una interrupción temporal se retira el contenido del DOM y el diálogo ofrece volver a verificar el acceso. Las lecturas del contexto y el detalle recuperan la ficha. Una lectura autorizada de la documentación de la cita vuelve a habilitar el editor. Una denegación efectiva, un cambio de ámbito o el cierre confirmado descartan la copia local.
+
+El intento se registra antes de iniciar el POST. Si su respuesta queda indeterminada, el profesional puede confirmar el resultado con el mismo identificador, contenido, referencias y revisión. La recuperación del acceso solo realiza lecturas. Si una revisión vigente cambió mientras se conservaban cambios locales, se usa la comparación de versiones del editor. El estado local se pierde al cerrar o recargar la página.
+
+La prueba [`care-editor-recovery-ui-review.cjs`](../scripts/care-editor-recovery-ui-review.cjs) usa una fixture ADR-019 nueva con `CONSULTATION_WORKSPACE_DEMO=true`. Ejecuta el script con Chromium y Playwright fijados en CI, desde la red del proyecto de la fixture, con `DEMO_API_PORT` y `REVIEW_FRONTEND_IP` del proyecto y un directorio de salida propio en `/evidence`. El resultado registra los casos y el número de eventos inesperados. [Reproducción sobre el HEAD auditado](evidence/correctivo-p2-42/reproduccion.json) · [Prueba del correctivo](evidence/correctivo-p2-42/recuperacion.json) · [Suspensión en escritorio](evidence/correctivo-p2-42/suspension-escritorio.png) · [Suspensión en móvil](evidence/correctivo-p2-42/suspension-movil.png)

@@ -1,0 +1,14 @@
+{
+  "headAuditado": "aac42dd2671278335d0193bc90fb9613eee79a3f",
+  "casos": [
+    "detalle y contexto 503, ocultación y verificación exacta",
+    "confirmación y descarte voluntario",
+    "campos de adenda tras caída de vínculos",
+    "escritura en curso y reconciliación con el mismo recibo",
+    "resultado incierto previo a la caída del contexto",
+    "confirmación exacta y conflictos de revisión",
+    "cambio de episodio, cita y sesión, sin restauración tardía",
+    "revocación real retira el editor y su contenido"
+  ],
+  "eventosInesperados": 0
+}

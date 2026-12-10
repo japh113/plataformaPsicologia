@@ -2,6 +2,8 @@ import { firstAppointmentStatus } from '../mappers/appointments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import FirstBooking from './FirstBooking';
 import EpisodeWorkspace from './EpisodeWorkspace';
+import SessionDocumentation from './SessionDocumentation';
+import { isTransientCareRead } from './careReadFailure';
 import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { createPortal } from 'react-dom';
 import { CareDisclosure, SensitiveAction } from './CareDisclosure';
@@ -36,10 +38,12 @@ function waitingForPatient(detail, professional) {
   return professional && !detail.consentAccepted && !detail.consentId;
 }
 
-export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview, workspaceNavigation }) {
+export function ConsultationDetail({ assignmentId, professional, onRefresh, revision, onDetail, onUnavailable, contextual = false, managementTarget, treatmentTermsTarget, assignmentVersion, overview, workspaceNavigation, contextVerified = true }) {
   const [read, setRead] = useState(null);
   const detail = read?.revision === revision && (assignmentVersion === undefined || read?.data.admissionVersion === assignmentVersion)
     ? read?.data : null;
+  const [documentAppointment, setDocumentAppointment] = useState(null);
+  const [documentRevision, setDocumentRevision] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
   const [confirmation, setConfirmation] = useState(null);
@@ -61,6 +65,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     if (current !== generation.current) return;
     const next = confirmationFor(response.data, professional);
     setConfirmation(previous => previous?.key === next?.key ? previous : null);
+    if (response.data.status !== 'active' || !response.data.workspace) setDocumentAppointment(null);
     setRead({ revision, data: { ...response.data, readGeneration: current } });
     onDetail?.(response.data);
   }, [path, professional, onDetail, revision]);
@@ -71,6 +76,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     setConfirmation(null);
     setRead(null);
     onUnavailable?.();
+    if (!isTransientCareRead(failure.status)) setDocumentAppointment(null);
     if ([401, 403, 404].includes(failure.status)) setNote('');
   }, [onUnavailable]);
 
@@ -168,6 +174,27 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     if (!busy && !checking.current) return reload(Boolean(detail));
   }, contextual, 8000);
 
+  const documentationAuthorized = contextVerified && detail?.status === 'active' && Boolean(detail.workspace);
+  const revalidateDocumentation = () => {
+    void onRefresh?.();
+    if (!busy && !checking.current) void reload(Boolean(detail));
+  };
+  const onDocumentChange = (operation, appointmentId) => {
+    if (operation === 'add-session-addendum') return;
+    setDocumentRevision(value => value + 1);
+    const documentation = operation === 'finalize-session-note' ? 'finalized' : 'draft';
+    setRead(previous => {
+      if (!previous?.data.workspace) return previous;
+      const data = previous.data;
+      const appointments = data.recent.appointments.map(slot => slot.id === appointmentId ? { ...slot, documentation } : slot);
+      return { ...previous, data: { ...data, recent: { ...data.recent, appointments } } };
+    });
+    if (documentation === 'finalized') {
+      overview?.invalidateContext();
+      void reload();
+    }
+  };
+
   if (contextual && detail?.status === 'prepared' && (!detail.sufficiencyId
     || waitingForPatient(detail, professional))) return null;
 
@@ -208,10 +235,10 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     description="Retirarás la autorización de esta entrevista. Las acciones que dependan de ella dejan de estar disponibles y su documentación se conserva."
     disabled={busy} onConfirm={() => void submit('revoke-admission', { assignmentVersion: detail.admissionVersion })} />;
   return <section className="min-w-0 space-y-4" aria-label="Estado de la primera consulta">
-    {error && !(contextual && showBooking && professional && !uncertainBooking) && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
-    {!detail && !error && <p role="status" className="care-feedback care-loading">Consultando el estado de la atención…</p>}
-    {(!contextual || error) && <button type="button" className={field} disabled={busy} onClick={() => void reload()}>{contextual ? 'Reintentar consulta de atención' : 'Actualizar episodio'}</button>}
-    {detail && <>
+    {contextVerified && error && !(contextual && showBooking && professional && !uncertainBooking) && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
+    {contextVerified && !detail && !error && <p role="status" className="care-feedback care-loading">Consultando el estado de la atención…</p>}
+    {contextVerified && (!contextual || error) && <button type="button" className={field} disabled={busy} onClick={() => void reload()}>{contextual ? 'Reintentar consulta de atención' : 'Actualizar episodio'}</button>}
+    {contextVerified && detail && <>
       {!contextual && <p>Episodio {detail.episodeId} · {detail.professionalName} · {statusLabels[detail.status]}</p>}
       {detail.status === 'prepared' && <>
         {!contextual && !detail.documentVersion && <p>Falta validar la versión vigente de la admisión.</p>}
@@ -240,21 +267,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
         onClick={() => void submit('book', uncertainBooking)}>Confirmar resultado de la reserva</button>}
       {detail.workspace ? <EpisodeWorkspace detail={detail} path={path} professional={professional} navigation={workspaceNavigation}
         booking={showBooking && !uncertainBooking && bookingPanel} disabled={busy} onAgendaChange={updateAgenda}
-        onDocumentChange={(operation, appointmentId) => {
-          if (operation !== 'add-session-addendum') {
-            const documentation = operation === 'finalize-session-note' ? 'finalized' : 'draft';
-            setRead(previous => {
-              if (!previous?.data.workspace) return previous;
-              const data = previous.data;
-              const appointments = data.recent.appointments.map(slot => slot.id === appointmentId ? { ...slot, documentation } : slot);
-              return { ...previous, data: { ...data, recent: { ...data.recent, appointments } } };
-            });
-            if (documentation === 'finalized') {
-              overview?.invalidateContext();
-              void reload();
-            }
-          }
-        }} />
+        onOpenDocumentation={setDocumentAppointment} documentRevision={documentRevision} />
         : showBooking && !uncertainBooking && bookingPanel}
       {detail.appointment && <>
         {!continuity && <p>Cita del {detail.appointment.date} a las {detail.appointment.time} · {detail.appointment.durationMinutes} minutos · {firstAppointmentStatus(detail.appointment)}</p>}
@@ -298,6 +311,9 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
         ? <CareDisclosure label="Gestionar autorización de entrevista">{revoke}</CareDisclosure>
         : <button type="button" className={field} disabled={busy} onClick={() => submit('revoke-admission', { assignmentVersion: detail.admissionVersion })}>Revocar admisión</button>))}
     </>}
+    {professional && documentAppointment && <SessionDocumentation key={documentAppointment.id} path={path}
+      appointment={documentAppointment} authorized={documentationAuthorized} onRevalidate={revalidateDocumentation}
+      onClose={() => setDocumentAppointment(null)} onChange={operation => onDocumentChange(operation, documentAppointment.id)} />}
   </section>;
 }
 

@@ -5,7 +5,6 @@ import { firstAppointmentStatus } from '../mappers/appointments';
 import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { CareDisclosure } from './CareDisclosure';
 import AppointmentWorkspaceSummary from './AppointmentWorkspaceSummary';
-import SessionDocumentation from './SessionDocumentation';
 import EpisodeHistory from './EpisodeHistory';
 import { agendaDate } from './episodeWorkspaceDates';
 
@@ -71,9 +70,7 @@ function RecentNotes({ appointments, onMore, onOpen, disabled }) {
   </section>;
 }
 
-export default function EpisodeWorkspace({ detail, path, professional, booking, navigation, disabled, onAgendaChange, onDocumentChange }) {
-  const [appointment, setAppointment] = useState(null);
-  const [revision, setRevision] = useState(0);
+export default function EpisodeWorkspace({ detail, path, professional, booking, navigation, disabled, onAgendaChange, onOpenDocumentation, documentRevision }) {
   const [localView, setLocalView] = useState('summary');
   const localGroup = useId();
   const { group, selected, onSelect } = navigation ?? { group: localGroup, selected: localView, onSelect: setLocalView };
@@ -83,11 +80,7 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
   }
 
   const properties = { assignmentId: detail.id, disabled, onAgendaChange };
-  const notes = { ...properties, onOpen: setAppointment };
-  const documentChange = operation => {
-    if (operation !== 'add-session-addendum') setRevision(value => value + 1);
-    return onDocumentChange(operation, appointment.id);
-  };
+  const notes = { ...properties, onOpen: onOpenDocumentation };
   const pendingDocumentation = professional ? detail.workspace.documentationPending : 0;
   const recent = detail.recent?.appointments ?? [];
   return <div className="care-workspace">
@@ -109,7 +102,7 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
         <div className="care-workspace care-workspace__activity">
           <Upcoming detail={detail} properties={properties} onMore={() => onSelect('appointments')} />
           {professional && <RecentNotes appointments={recent} onMore={() => onSelect('notes')}
-            onOpen={setAppointment} disabled={disabled} />}
+            onOpen={onOpenDocumentation} disabled={disabled} />}
         </div>
         <section className="care-card care-workspace__timeline space-y-2">
           <div className="care-panel-header">
@@ -125,7 +118,7 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
       <section className="care-card space-y-4">
         {selected === 'notes' && <PanelHeading icon={FileText}>Documentación por sesión</PanelHeading>}
         {visited.notes && <EpisodeHistory path={path} notes {...notes} active={selected === 'notes'}
-          revision={revision + ':' + detail.readGeneration} />}
+          revision={documentRevision + ':' + detail.readGeneration} />}
       </section>
     </CareView>}
     <CareView group={group} name="appointments" selected={selected}>
@@ -138,8 +131,6 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
         </section>
       </div>
     </CareView>
-    {appointment && <SessionDocumentation key={appointment.id} path={path} appointment={appointment}
-      onClose={() => setAppointment(null)} onChange={documentChange} />}
   </div>;
 }
 

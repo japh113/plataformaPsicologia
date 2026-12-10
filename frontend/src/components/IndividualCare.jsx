@@ -6,6 +6,7 @@ import CareSectionNav, { CareView } from './CareSectionNav';
 import { CareDisclosure } from './CareDisclosure';
 import { useCareAction } from './useCareAction';
 import { useCareRead } from './useCareRead';
+import { isTransientCareRead } from './careReadFailure';
 import { useVisibleCareRefresh } from './useVisibleCareRefresh';
 import { RetainedEpisodeHistory } from './EpisodeWorkspace';
 import { ConsultationDetail, TreatmentWithdrawals } from './FirstConsultation';
@@ -155,7 +156,7 @@ function CareProfileHeader({ profile, episode }) {
   </header>;
 }
 
-function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview, profile, context }) {
+function Episode({ item, professional, onChange, manageAgreement, agreementTerms, agreementLabel, overview, profile, context, contextVerified }) {
   const sectionGroup = useId();
   const [view, setView] = useState('summary');
   const [managementOpen, setManagementOpen] = useState(false);
@@ -181,7 +182,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   const consultation = firstConsultationEnabled && item.state !== 'revoked';
   const status = consultationState?.admissionVersion === item.version ? consultationState : null;
   const active = status?.status === 'active';
-  const workspace = active && Boolean(status.workspace);
+  const workspace = contextVerified && active && Boolean(status.workspace);
   const completed = item.episodeStatus === 'active' || ['active', 'withdrawn'].includes(status?.status);
   const progress = careChecklist(item, status, professional, consultationFailed ? 'error' : consultation ? 'loading' : 'disabled');
   const currentStep = progress.steps.findIndex(step => step.current);
@@ -224,39 +225,40 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   </section>;
 
   return <div className="care-episode">
-    <CareProfileHeader profile={profile} episode={workspace ? status : null} />
+    {contextVerified && <CareProfileHeader profile={profile} episode={workspace ? status : null} />}
     {context}
     {workspace && <CareSectionNav group={sectionGroup} professional={professional} selected={view} onSelect={selectView} />}
     <div className={workspace ? '' : journey}>
-      <NextStep progress={progress} professional={professional} treatment={workspace}>
-        {interviewAction && <CareInterview item={item} professional={professional} completed={completed}
+      <NextStep progress={progress} professional={professional} treatment={workspace || !contextVerified}>
+        {contextVerified && interviewAction && <CareInterview item={item} professional={professional} completed={completed}
           consultation={status} onChange={restoreState} panel="action" />}
-        {!interviewAction && !completed && item.state === 'accepted' && (item.reviewState === 'correction_requested' || (!professional && item.latestSubmission > 1))
+        {contextVerified && !interviewAction && !completed && item.state === 'accepted' && (item.reviewState === 'correction_requested' || (!professional && item.latestSubmission > 1))
           && <CareInterview item={item} professional={professional} completed={completed} consultation={status}
             onChange={restoreState} panel="clarification" />}
-        {consultation && <ConsultationDetail assignmentId={item.id} professional={professional} onRefresh={onChange}
+        {consultation && <ConsultationDetail assignmentId={item.id} professional={professional} onRefresh={onChange} contextVerified={contextVerified}
           revision={admissionRevision} assignmentVersion={item.version} onDetail={onConsultation} onUnavailable={onConsultationError} contextual
           managementTarget={managementTarget} treatmentTermsTarget={treatmentTermsTarget} overview={overview}
           workspaceNavigation={{ group: sectionGroup, selected: view, onSelect: selectView }} />}
       </NextStep>
-      {!workspace && <JourneyProgress progress={progress} />}
+      {contextVerified && !workspace && <JourneyProgress progress={progress} />}
     </div>
     {!professional && !workspace && overview?.consultations.windowed &&
       (status?.status === 'withdrawn' || (item.state === 'revoked' && completed) ||
         overview.consultations.data?.some(record => record.id === item.id && record.episodeId === item.episodeId
           && (record.historicalOnly || record.status === 'withdrawn'))) &&
       <RetainedEpisodeHistory assignmentId={item.id} onChange={onChange} />}
-    {workspace ? <CareView group={sectionGroup} name="documents" selected={view}>
+    {contextVerified && (workspace ? <CareView group={sectionGroup} name="documents" selected={view}>
       {view === 'documents' && documents}
-    </CareView> : documents}
+    </CareView> : documents)}
   </div>;
 }
 
-export default function IndividualCare({ agreement, professional, manageAgreement, agreementTerms, initialEpisode, overview, profile }) {
+export default function IndividualCare({ agreement, professional, manageAgreement, agreementTerms, initialEpisode, overview, profile, linkVerified = true, onVerifyLink }) {
   const admissions = useCareRead(
     professional && agreement.status !== 'completed' ? null : '/admissions/care-context', agreement.id
   );
   const [selection, setSelection] = useState(initialEpisode ?? '');
+  const [lastEpisode, setLastEpisode] = useState(null);
   const episodeLabel = useId();
   const reload = admissions.reload;
   const holdOverview = overview?.holdDetail;
@@ -274,6 +276,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
     return reload(true);
   }, [reload]);
   const onChange = useCallback(async operation => {
+    if (!linkVerified) void onVerifyLink?.(true);
     // These writes update consultation detail, not the agreement's admission index.
     if (!['consent', 'book', 'complete', 'cancel', 'note'].includes(operation)) await refreshContext();
     if (windowed) {
@@ -283,7 +286,7 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
     } else {
       void onOverviewChange?.();
     }
-  }, [refreshContext, onOverviewChange, refreshAppointments, windowed, invalidateOverviewContext]);
+  }, [refreshContext, onOverviewChange, refreshAppointments, windowed, invalidateOverviewContext, linkVerified, onVerifyLink]);
   useVisibleCareRefresh(() => {
     if (!admissions.loading && Date.now() - lastRefresh.current >= contextRefreshGapMs) return refreshContext();
   });
@@ -305,6 +308,15 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
   const selected = !invalid && (selection ? episodes.find(item => item.episodeId === selection)
     : current.find(item => ['active', 'paused'].includes(item.episodeStatus))
       ?? (current.length === 1 ? current[0] : episodes.length === 1 ? episodes[0] : undefined));
+  const contextRecoverable = professional && agreement.status === 'completed' && !selected?.id && !admissions.data
+    && (admissions.loading || (admissions.error && isTransientCareRead(admissions.status)));
+  const episode = selected?.id ? selected : contextRecoverable ? lastEpisode : null;
+  // Only keep the identity necessary to preserve the mounted editor. No
+  // admission fields, agreement documents or old projections are displayed.
+  if (professional && selected?.id && (lastEpisode?.id !== selected.id || lastEpisode.episodeId !== selected.episodeId
+    || lastEpisode.version !== selected.version || lastEpisode.state !== selected.state)) {
+    setLastEpisode({ id: selected.id, episodeId: selected.episodeId, version: selected.version, state: selected.state });
+  } else if (lastEpisode && !episode) setLastEpisode(null);
   const canStart = professional && agreement.status === 'completed' && !pending && !hasCurrentEpisode;
   const start = (preparation, another = false) => <StartInterview key={preparation?.episodeId ?? agreement.id} preparation={preparation}
     agreementId={agreement.id} onChange={onChange} catalog={admissions.data.templates} blocked={admissions.loading} another={another} />;
@@ -334,18 +346,19 @@ export default function IndividualCare({ agreement, professional, manageAgreemen
       <p className="care-feedback">Hay una atención individual vigente. Podrás preparar otra cuando finalice.</p>}
   </>;
   return <section aria-label="Atención individual" className="space-y-4">
-    {!selected?.id && <><CareProfileHeader profile={profile} />{context}</>}
-    {unassignedProgress && <div className={journey}>
+    {!episode && linkVerified && <><CareProfileHeader profile={profile} />{context}</>}
+    {linkVerified && unassignedProgress && <div className={journey}>
       <NextStep progress={unassignedProgress} professional={professional}>{canStart && start(selected || undefined)}</NextStep>
       <JourneyProgress progress={unassignedProgress} />
     </div>}
-    {selected?.id ? <Episode key={selected.episodeId} item={selected} professional={professional} onChange={onChange}
+    {episode ? <Episode key={JSON.stringify([professional, episode.episodeId, episode.id])} item={episode}
+      professional={professional} onChange={onChange} contextVerified={Boolean(selected?.id && linkVerified)}
       manageAgreement={manageAgreement} agreementTerms={agreementTerms} agreementLabel={agreementLabel} overview={overview}
-      profile={profile} context={context} /> : <div className="grid items-start gap-3 sm:grid-cols-2">
+      profile={profile} context={linkVerified ? context : null} /> : linkVerified && <div className="grid items-start gap-3 sm:grid-cols-2">
       <CareDisclosure label={agreementLabel} icon={UsersRound}>{agreementTerms}</CareDisclosure>
       {manageAgreement && <CareDisclosure label="Gestionar atención" caption="Terminar la vinculación" icon={Settings2}>{manageAgreement}</CareDisclosure>}
     </div>}
-    {!invalid && selected?.id && canStart && !unassigned.length && <details className={section}>
+    {linkVerified && !invalid && selected?.id && canStart && !unassigned.length && <details className={section}>
       <summary className="cursor-pointer font-semibold">Preparar una nueva atención</summary>
       {start(undefined, true)}
     </details>}

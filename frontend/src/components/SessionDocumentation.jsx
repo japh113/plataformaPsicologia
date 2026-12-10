@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { Check, ClipboardPenLine, FileCheck2, Paperclip } from 'lucide-react';
 import { agendaDate } from './episodeWorkspaceDates';
+import { isTransientCareRead } from './careReadFailure';
 
 const fields = [
   ['evolution', 'Evolución del paciente'],
@@ -29,7 +30,7 @@ function Narrative({ content }) {
   </dl>;
 }
 
-export default function SessionDocumentation({ path, appointment, onClose, onChange }) {
+export default function SessionDocumentation({ path, appointment, authorized, onRevalidate, onClose, onChange }) {
   const title = useId();
   const dialog = useRef(null);
   const pending = useRef(null);
@@ -41,14 +42,25 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const keepEditing = useRef(null);
   const closeButton = useRef(null);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [access, setAccess] = useState({ authorized, verified: false, failed: false });
+  const [verification, setVerification] = useState(0);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [compared, setCompared] = useState(false);
-  const [uncertain, setUncertain] = useState(null);
+  const [attempt, setAttempt] = useState(null);
   const [denied, setDenied] = useState(false);
   const readPath = path + '/documentation?' + new URLSearchParams({ appointmentId: appointment.id });
+
+  // An authorization gap hides the editor immediately. Its exact scope owns
+  // the draft and any dispatched write until the owner is discarded.
+  if (access.authorized !== authorized) {
+    setAccess({ authorized, verified: false, failed: false });
+    setBusy(false);
+  }
+  const visible = authorized && access.verified && !denied;
+  const uncertain = !busy && attempt;
 
   const begin = () => {
     pending.current?.abort();
@@ -57,17 +69,30 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
     return controller.signal;
   };
 
-  const report = (failure, signal) => {
+  const readDocumentation = async signal => {
+    const { data } = await apiRequest(readPath, { signal });
+    if (data?.appointmentId !== appointment.id) throw Object.assign(new Error('La sesión ya no está disponible.'), { status: 404 });
+    return data;
+  };
+
+  const discardDenied = () => {
+    setDenied(true);
+    setNote(null);
+    setDraft(emptyFields);
+    setAddition({ reason: '', content: '' });
+    setAttempt(null);
+    setConfirm(false);
+    setConfirmDiscard(false);
+    setConflict(false);
+    setCompared(false);
+    setMessage('');
+    setError('');
+  };
+
+  const reportRead = (failure, signal) => {
     if (signal.aborted) return;
-    if ([401, 403, 404].includes(failure.status)) {
-      setDenied(true);
-      setNote(null);
-      setDraft(emptyFields);
-      setAddition({ reason: '', content: '' });
-      setUncertain(null);
-      setConfirm(false);
-    }
-    setError(failure.message);
+    if (isTransientCareRead(failure.status)) setAccess({ authorized: true, verified: false, failed: true });
+    else discardDenied();
   };
 
   const load = async (retain = false) => {
@@ -75,40 +100,65 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
     setBusy(true);
     setError('');
     try {
-      const { data } = await apiRequest(readPath, { signal });
-      if (signal.aborted) return;
+      const data = await readDocumentation(signal);
+      if (signal.aborted) return false;
       setNote(data);
       if (!retain) setDraft(data.fields ?? emptyFields);
       if (retain) setCompared(true);
+      return true;
     } catch (failure) {
-      report(failure, signal);
+      reportRead(failure, signal);
+      return false;
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   };
-  useEffect(() => {
+
+  const verifyDocumentation = useEffectEvent(async signal => {
+    try {
+      const data = await readDocumentation(signal);
+      if (signal.aborted) return;
+      if (!note) {
+        setNote(data);
+        setDraft(data.fields ?? emptyFields);
+      } else if (!attempt && (note.revision !== data.revision || note.state !== data.state)) {
+        // Keep the original revision and local changes for the existing
+        // comparison flow. A fresh read never rebases a pending operation.
+        setConflict(true);
+        setCompared(false);
+        setConfirm(false);
+      }
+      setAccess({ authorized: true, verified: true, failed: false });
+    } catch (failure) {
+      reportRead(failure, signal);
+    }
+  });
+
+  useLayoutEffect(() => {
     const element = dialog.current;
     dismissing.current = false;
     element.showModal();
-    const controller = new AbortController();
-    pending.current = controller;
-    const { signal } = controller;
-    queueMicrotask(() => {
-      if (signal.aborted) return;
-      apiRequest(readPath, { signal }).then(({ data }) => {
-        if (signal.aborted) return;
-        setNote(data);
-        setDraft(data.fields ?? emptyFields);
-      }).catch(failure => report(failure, signal)).finally(() => { if (!signal.aborted) setBusy(false); });
-    });
     return () => { dismissing.current = false; pending.current?.abort(); element.close(); };
   }, [readPath]);
 
+  useLayoutEffect(() => {
+    // A read or POST abandoned in the browser may already have reached the
+    // server. Its immutable payload remains locked until an explicit replay.
+    pending.current?.abort();
+    if (!authorized || denied) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    queueMicrotask(() => { if (!signal.aborted) void verifyDocumentation(signal); });
+    return () => { pending.current?.abort(); };
+  }, [readPath, authorized, denied, verification]);
+
   const write = async (operation, data, retry = null) => {
-    if (busy || denied) return;
+    if (busy || !visible || (attempt && !retry)) return;
     const payload = retry ?? { ...data, appointmentId: appointment.id, expectedRevision: note.revision,
       operationId: crypto.randomUUID(), confirmed: true };
     const signal = begin();
+    setAttempt({ operation, payload });
     setBusy(true);
     setMessage('');
     setError('');
@@ -117,7 +167,7 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
         signal, method: 'POST', body: JSON.stringify(payload),
       });
       if (signal.aborted) return;
-      setUncertain(null);
+      setAttempt(null);
       setConfirm(false);
       setConflict(false);
       if (operation === 'save-session-draft') {
@@ -127,29 +177,30 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
         if (operation === 'add-session-addendum') setAddition({ reason: '', content: '' });
         setMessage(operation === 'finalize-session-note' ? 'Nota finalizada.' : 'Adenda incorporada.');
         setNote(null);
-        await load();
+        if (!await load()) return;
       }
       void onChange(operation);
     } catch (failure) {
       if (signal.aborted) return;
-      if (failure.status === 409) {
-        setUncertain(null);
-        setConfirm(false);
-        setConflict(true);
-        setCompared(false);
-      } else if (!failure.status || failure.status >= 500) {
-        setUncertain({ operation, payload });
+      if ([401, 403, 404].includes(failure.status)) {
+        discardDenied();
       } else {
-        setUncertain(null);
+        if (failure.status === 409) {
+          setConfirm(false);
+          setConflict(true);
+          setCompared(false);
+        }
+        if (failure.status && failure.status !== 408 && failure.status < 500) setAttempt(null);
+        setError(failure.message);
       }
-      report(failure, signal);
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   };
   const editable = ['pending', 'draft'].includes(note?.state);
   const changed = fields.some(([key]) => draft[key] !== (note?.fields?.[key] ?? ''));
-  const locked = busy || Boolean(uncertain) || conflict;
+  const locked = !visible || busy || Boolean(attempt) || conflict;
+  const hasWork = changed || addition.reason || addition.content || attempt || confirm;
   const close = () => {
     const element = dialog.current;
     if (!element.open) return;
@@ -176,7 +227,7 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
     if (confirmDiscard) {
       setConfirmDiscard(false);
       closeButton.current?.focus();
-    } else if (changed || addition.reason || addition.content || uncertain) {
+    } else if (hasWork && !denied) {
       setConfirmDiscard(true);
     } else {
       close();
@@ -189,8 +240,8 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
         <span className="care-panel-icon"><ClipboardPenLine size={17} aria-hidden="true" /></span>
         <div className="min-w-0 space-y-1.5">
           <h3 id={title}>Documentación de la sesión</h3>
-          <p className="text-sm care-muted">{agendaDate(appointment.date)} · {appointment.time} · Hora de Los Ángeles</p>
-          {note && <span className={'care-badge' + (note.state === 'finalized' ? ' care-badge--success' : '')}>{editorLabel[note.state]}</span>}
+          {visible && <p className="text-sm care-muted">{agendaDate(appointment.date)} · {appointment.time} · Hora de Los Ángeles</p>}
+          {visible && note && <span className={'care-badge' + (note.state === 'finalized' ? ' care-badge--success' : '')}>{editorLabel[note.state]}</span>}
         </div>
       </div>
       <button ref={closeButton} type="button" className={secondary + ' care-button--quiet'} onClick={requestClose}>Cerrar</button>
@@ -199,16 +250,34 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
       {confirmDiscard && <section className="care-feedback care-feedback--warn space-y-3"
         aria-labelledby={title + '-discard'}>
         <h4 id={title + '-discard'} className="font-bold">¿Cerrar la documentación?</h4>
-        <p>{uncertain ? 'Queda una operación pendiente de confirmar.' : 'Se perderán las modificaciones que no se hayan guardado.'}</p>
+        <p>{attempt ? 'Queda una operación pendiente de confirmar.' : 'Se perderán las modificaciones que no se hayan guardado.'}</p>
         <div className="flex flex-wrap gap-2">
           <button ref={keepEditing} type="button" className={secondary} onClick={requestClose}>Seguir en la documentación</button>
           <button type="button" className={secondary + ' care-button--danger'} onClick={close}>Cerrar de todos modos</button>
         </div>
       </section>}
+      {denied && <p role="alert" className="care-feedback care-feedback--danger">La documentación de esta sesión ya no está disponible.</p>}
+      {!denied && !visible && <>
+        <p role="status" className="care-feedback">
+          {!authorized || access.failed ? (hasWork
+            ? 'No pudimos verificar temporalmente el acceso. Tus cambios se conservan mientras verificamos la atención.'
+            : 'No pudimos verificar temporalmente el acceso a la documentación.')
+            : 'Consultando documentación…'}
+        </p>
+        {(!authorized || access.failed) && <button type="button" className={secondary}
+          onClick={() => {
+            if (!authorized) onRevalidate();
+            else {
+              setAccess({ authorized: true, verified: false, failed: false });
+              setVerification(value => value + 1);
+            }
+          }}>Volver a verificar el acceso</button>}
+      </>}
+      {visible && <>
       {message && <p role="status" className="care-feedback care-feedback--success flex items-center gap-2"><Check size={17} aria-hidden="true" /> {message}</p>}
       {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
       {busy && <p role="status" className="care-feedback care-loading">{note ? 'Procesando…' : 'Consultando documentación…'}</p>}
-      {!busy && !note && !denied && <button type="button" className={secondary} onClick={() => void load()}>Consultar de nuevo</button>}
+      {!busy && !note && <button type="button" className={secondary} onClick={() => void load()}>Consultar de nuevo</button>}
       {uncertain && <>
         <p>El resultado está por confirmar. Puedes consultar el resultado con la misma operación.</p>
         <button className={primary} disabled={busy} onClick={() => void write(uncertain.operation, null, uncertain.payload)}>Confirmar resultado</button>
@@ -285,6 +354,7 @@ export default function SessionDocumentation({ path, appointment, onClose, onCha
             <button className={primary} disabled={!addition.reason.trim() || !addition.content.trim()}>Incorporar adenda</button>
           </fieldset>
         </form>
+      </>}
       </>}
     </div>
   </dialog>;
