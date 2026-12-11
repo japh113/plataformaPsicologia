@@ -29,7 +29,8 @@ export async function verifyAdmissionContract(client,role,{install=false,runtime
   const optionalFunctions = ['admission_consultation(text,integer,text,jsonb)', 'admission_withdrawal_references(text,integer,double precision)',
     'admission_appointment_history(text,integer,double precision)', 'admission_consultation_candidates(text,integer,double precision)',
     'admission_consultation_patient_agenda(text,integer,double precision,jsonb)',
-    'admission_consultation_batch(text,integer,double precision,text,jsonb)'];
+    'admission_consultation_batch(text,integer,double precision,text,jsonb)',
+    'admission_agenda_zone(text,integer,double precision,jsonb)'];
   const { rows: installed } = await client.query(`SELECT signature
     FROM unnest($1::text[]) AS f(signature) WHERE to_regprocedure('public.' || signature) IS NOT NULL`, [optionalFunctions]);
   const functions = [...baselineFunctions, ...installed.map(row => row.signature)];

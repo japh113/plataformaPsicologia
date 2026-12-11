@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { firstAppointmentStatus } from '../mappers/appointments';
+import { firstAppointmentStatus, hasEpisodeAppointmentActions } from '../mappers/appointments';
 import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
-import { adjacentMonth, agendaDate, agendaMonth, agendaMonthLabel, agendaShortMonth, monthRange } from './episodeWorkspaceDates';
+import { adjacentMonth, agendaDate, agendaMonth, agendaMonthLabel, agendaShortMonth, appointmentLocalTime, appointmentZoneLabel, monthRange } from './episodeWorkspaceDates';
 import { useCareRead } from './useCareRead';
 import { TemporalDatePicker, TemporalSelect } from './TemporalPicker';
 
@@ -22,9 +22,9 @@ const appointmentsPeriods = [
   ['all', 'Historial completo'], ...temporalOptions, ['upcoming', 'Próximas reservas'], ['recent', 'Actividad anterior'],
 ];
 const appointmentFilters = [
-  ['', 'Todas'], ['pending', 'Pendientes'], ['completed', 'Completadas'], ['cancelled', 'Canceladas'],
+  ['', 'Todas'], ['pending', 'Pendientes'], ['completed', 'Completadas'], ['cancelled', 'Canceladas'], ['no_show', 'Inasistencias'],
 ];
-const appointmentTones = { pending: ' care-badge--warn', completed: ' care-badge--success', cancelled: ' care-badge--danger' };
+const appointmentTones = { pending: ' care-badge--warn', completed: ' care-badge--success', cancelled: ' care-badge--danger', no_show: ' care-badge--absence' };
 const kindLabel = appointment => appointment.kind === 'first' ? 'Primera cita' : 'Cita de seguimiento';
 const pageCount = (count, notes) => count + (notes ? (count === 1 ? ' sesión' : ' sesiones') : (count === 1 ? ' cita' : ' citas')) + ' en esta página';
 
@@ -64,7 +64,7 @@ function NoteGroups({ appointments, disabled, onOpen, isOpen, onToggle }) {
   </div>;
 }
 
-function AppointmentRows({ appointments, assignmentId, disabled, onAgendaChange }) {
+function AppointmentRows({ appointments, assignmentId, disabled, onAgendaChange, professional }) {
   return <div className="care-appointments-history">
     <table className="care-appointments-table" role="table" aria-label="Citas del período consultado">
       <colgroup><col /><col /><col /><col /></colgroup>
@@ -78,13 +78,15 @@ function AppointmentRows({ appointments, assignmentId, disabled, onAgendaChange 
       </thead>
       <tbody role="rowgroup">
         {appointments.map(appointment => {
-          const actionable = appointment.canCancel || appointment.canComplete;
+          const actionable = hasEpisodeAppointmentActions(appointment);
+          const localTime = professional ? null : appointmentLocalTime(appointment);
           return <tr role="row" key={appointment.id}>
             <td role="cell">
-              <time dateTime={appointment.date}>
+              <time dateTime={appointment.startsAt || appointment.date}>
                 <strong>{appointment.date.slice(-2)} {agendaShortMonth(appointment.date)} {appointment.date.slice(0, 4)}</strong>
-                <span className="care-muted care-history-time">{appointment.time}</span>
+                <span className="care-muted care-history-time">{appointment.time}{appointment.timeZone && ' · ' + appointmentZoneLabel(appointment.timeZone)}</span>
               </time>
+              {localTime && <p className="care-muted text-xs">{localTime}</p>}
             </td>
             <td role="cell">{kindLabel(appointment)}</td>
             <td role="cell" className="care-appointments-table__status">
@@ -102,7 +104,7 @@ function AppointmentRows({ appointments, assignmentId, disabled, onAgendaChange 
   </div>;
 }
 
-export default function EpisodeHistory({ path, assignmentId, notes = false, onOpen, onAgendaChange, revision, disabled, active = true }) {
+export default function EpisodeHistory({ path, assignmentId, notes = false, professional = false, onOpen, onAgendaChange, revision, disabled, active = true }) {
   const [period, setPeriod] = useState(notes ? 'all' : 'month');
   const [month, setMonth] = useState(() => agendaMonth());
   const [expanded, setExpanded] = useState({});
@@ -196,7 +198,7 @@ export default function EpisodeHistory({ path, assignmentId, notes = false, onOp
       {appointments.length > 0 ? (notes
         ? <NoteGroups appointments={appointments} disabled={disabled} onOpen={onOpen} isOpen={isOpen}
           onToggle={key => setExpanded(previous => ({ ...previous, [key]: !isOpen(key) }))} />
-        : <AppointmentRows appointments={appointments} assignmentId={assignmentId} disabled={disabled} onAgendaChange={onAgendaChange} />)
+        : <AppointmentRows professional={professional} appointments={appointments} assignmentId={assignmentId} disabled={disabled} onAgendaChange={onAgendaChange} />)
         : <p className="care-empty">{notes ? 'No hay sesiones con estos filtros.' : 'No hay citas para esta consulta.'}</p>}
     </>}
     {(cursors.length > 0 || read.data?.nextCursor) && <nav className="care-history__pages" aria-label={notes ? 'Páginas de notas' : 'Páginas de citas'}>

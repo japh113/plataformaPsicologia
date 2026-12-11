@@ -82,6 +82,8 @@ export function errorFor(error) {
   const codes={consultation_document_conflict:[409,'La documentación cambió. Consulta la versión vigente antes de volver a guardar.'],
     consultation_slot_unavailable:[409,'El turno solicitado no está disponible.'],
     consultation_invalid_time:[400,'La hora no existe o se repite en la zona de la agenda. Selecciona otra.'],
+    consultation_invalid_zone:[400,'Selecciona una zona horaria IANA válida.'],
+    consultation_classification_conflict:[409,'La cita debe haber terminado y permitir este cambio de asistencia. Revisa su estado y documentación.'],
     consultation_future:[409,'La cita aún no se puede completar.'],admission_missing:[404,'Recurso no disponible.'],admission_session:[401,'Sesión no válida. Inicia sesión nuevamente.'],
     admission_preparation_choice:[409,'Elige cuál de las atenciones pendientes quieres continuar.'],
     admission_context_limit:[409,'Hay demasiadas entrevistas para mostrar esta atención completa.'],

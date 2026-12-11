@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { appointmentZoneLabel } from './episodeWorkspaceDates';
 import { apiRequest } from '../api/client';
 import { Check, ClipboardPenLine, FileCheck2, Paperclip } from 'lucide-react';
 import { formatRetryAfter } from '../utils/identityFeedback';
@@ -249,7 +250,7 @@ export default function SessionDocumentation({ path, appointment, authorized, on
         <span className="care-panel-icon"><ClipboardPenLine size={17} aria-hidden="true" /></span>
         <div className="min-w-0 space-y-1.5">
           <h3 id={title}>Documentación de la sesión</h3>
-          {visible && <p className="text-sm care-muted">{agendaDate(appointment.date)} · {appointment.time} · Hora de Los Ángeles</p>}
+          {visible && <p className="text-sm care-muted">{agendaDate(appointment.date)} · {appointment.time} · {appointmentZoneLabel(appointment.timeZone)}</p>}
           {visible && note && <span className={'care-badge' + (note.state === 'finalized' ? ' care-badge--success' : '')}>{editorLabel[note.state]}</span>}
         </div>
       </div>

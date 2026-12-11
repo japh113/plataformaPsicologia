@@ -1,4 +1,4 @@
-import { documentOperations, documentWrites, validateWorkspaceInput, workspaceReads } from './consultation-workspace.js';
+import { agendaReads, agendaWrites, documentOperations, documentWrites, validAgendaZone, validateWorkspaceInput, workspaceReads } from './consultation-workspace.js';
 import { verifyEpisodeRecordContract } from '../../../scripts/episode-record-contract.js';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -104,6 +104,10 @@ const consultationFields = {
   book: ['date', 'time'],
   complete: ['appointmentId'],
   cancel: ['appointmentId', 'operationId'],
+  reschedule: ['appointmentId', 'operationId', 'expectedRevision', 'date', 'time', 'timeZone'],
+  'no-show': ['appointmentId', 'operationId', 'expectedRevision'],
+  'correct-attendance': ['appointmentId', 'operationId', 'expectedRevision', 'status'],
+  'set-agenda-zone': ['operationId', 'timeZone', 'expectedTimeZone'],
   note: ['appointmentId', 'content'],
 };
 
@@ -111,7 +115,9 @@ function validateConsultation(operation, input) {
   const fields = Object.hasOwn(consultationFields, operation) && consultationFields[operation];
   const read = ['status', 'interview'].includes(operation);
   const operationId = ['book', 'complete'].includes(operation) && input && Object.hasOwn(input, 'operationId');
-  const keys = fields && (read ? fields : ['confirmed', ...fields, ...(operationId ? ['operationId'] : [])]);
+  const bookingZone = operation === 'book' && Object.hasOwn(input ?? {}, 'timeZone');
+  const keys = fields && (read ? fields : ['confirmed', ...fields, ...(operationId ? ['operationId'] : []),
+    ...(bookingZone ? ['timeZone'] : [])]);
   if (!keys || typeof input !== 'object' || !input || Array.isArray(input)
     || Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))
     || (!read && input.confirmed !== true)) throw fail('Entrada no válida.');
@@ -123,10 +129,16 @@ function validateConsultation(operation, input) {
   for (const key of ['sufficiencyId', 'consentId', 'appointmentId', 'operationId']) {
     if (keys.includes(key) && !uuid(input[key])) throw fail('Entrada no válida.');
   }
+  if (keys.includes('expectedRevision') && (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 0 ||
+    input.expectedRevision > 2147483646)) throw fail('Revisión no válida.');
+  if (['timeZone', 'expectedTimeZone'].some(key => keys.includes(key) && !validAgendaZone(input[key]))) {
+    throw fail('Selecciona una zona horaria IANA válida.');
+  }
+  if (operation === 'correct-attendance' && !['completed', 'no_show'].includes(input.status)) throw fail('Estado no válido.');
   if (['sufficiency','care-review'].includes(operation) && input.criteriaVersion !== 'fictional-sufficiency-v1') throw fail('Versión no válida.');
   if (operation === 'consent' && (!['fictional-first-consultation-v1', 'fictional-continuing-treatment-v1'].includes(input.consentVersion)
     || typeof input.consentHash !== 'string' || !/^[a-f0-9]{64}$/.test(input.consentHash))) throw fail('Consentimiento no válido.');
-  if (operation === 'book') {
+  if (operation === 'book' || operation === 'reschedule') {
     const date = typeof input.date === 'string' && /^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.date)
       ? new Date(input.date + 'T00:00:00Z') : null;
     if (!date || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== input.date
@@ -143,7 +155,10 @@ export async function consultation(actor, operation, input = {}, id) {
   configuration();
   if (!Number.isFinite(actor?.sessionExpiresAt)) throw fail('Sesión no válida.', 401);
   if (!['patient','psychologist'].includes(actor.role)) throw fail('Recurso no disponible.', 404);
-  if (documentOperations.includes(operation) && actor.role !== 'psychologist') throw fail('Recurso no disponible.', 404);
+  const zoneOperation = ['agenda-zone', 'set-agenda-zone'].includes(operation);
+  const agendaOperation = zoneOperation || agendaReads.includes(operation) || agendaWrites.includes(operation);
+  if ((agendaOperation || documentOperations.includes(operation)) && actor.role !== 'psychologist') throw fail('Recurso no disponible.', 404);
+  if (operation === 'set-agenda-zone') validateConsultation(operation, input);
   if (actor.role === 'patient' && operation === 'history-page' && Object.hasOwn(input, 'documentation')) throw fail('Recurso no disponible.', 404);
   if (workspaceReads.includes(operation) || documentWrites.includes(operation)) validateWorkspaceInput(operation, input);
   if (operation === 'withdrawals' && actor.role !== 'patient') throw fail('Recurso no disponible.', 404);
@@ -158,8 +173,11 @@ export async function consultation(actor, operation, input = {}, id) {
         AND c.relkind='r' AND (starts_with(c.relname,'consultation_') OR starts_with(c.relname,'admission_'))
         AND (has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
           OR has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))
-  ) AS isolated, to_regclass('public.consultation_session_notes') IS NOT NULL AS workspace`);
+  ) AS isolated, to_regclass('public.consultation_session_notes') IS NOT NULL AS workspace,
+    to_regclass('public.consultation_agenda_zones') IS NOT NULL AS agenda`);
   if (legacy.name !== clinicalDatabase.pathname.slice(1) || !legacy.isolated) throw fail('Destino de agenda incompatible.', 503);
+  if (agendaOperation && !legacy.agenda) throw fail('Recurso no disponible.', 404);
+  if (zoneOperation) return consultationZone(actor, input, legacy);
 
   if (operation === 'withdrawals') {
     return transaction(async client => {
@@ -255,9 +273,46 @@ async function consultationBatch(actor, operation, input, legacy) {
       const live = new Set(rows.map(row => row.id));
       rows.push(...history.filter(row => !live.has(row.id)));
     }
-    Object.defineProperties(rows, { incomplete: { value: incomplete }, windowed: { value: true } });
+    Object.defineProperties(rows, { incomplete: { value: incomplete }, windowed: { value: true }, agenda: { value: legacy.agenda } });
     return rows;
   });
+}
+
+async function consultationZone(actor, input, legacy) {
+  const parameters = [actor.id, actor.sessionVersion, actor.sessionExpiresAt];
+  const result = await transaction(async client => {
+    await ensureConsultationDestination(client, legacy);
+    const { rows: [{ data }] } = await client.query(
+      'SELECT public.admission_agenda_zone($1,$2,$3,$4::jsonb) AS data', [...parameters, JSON.stringify(input)]);
+    return data;
+  });
+  if (!result.blocked) return result;
+
+  // The schedule guard has been released before taking episode locks. Each
+  // result passes the same current authority checks as the episode calendar.
+  const byAssignment = new Map();
+  const reasons = new Map();
+  for (const { id, appointmentId, reason } of result.references.slice(0, 25)) {
+    if (!byAssignment.has(id)) byAssignment.set(id, []);
+    byAssignment.get(id).push(appointmentId);
+    reasons.set(appointmentId, reason);
+  }
+  const conflicts = await transaction(async client => {
+    await ensureConsultationDestination(client, legacy);
+    const batch = async (operation, items) => (await client.query(
+      'SELECT public.admission_consultation_batch($1,$2,$3,$4,$5::jsonb) AS data',
+      [...parameters, operation, JSON.stringify(items)])).rows[0].data;
+    const contexts = await batch('context', [...byAssignment.keys()].map(id => ({ id })));
+    const rows = await batch('zone-conflicts', contexts.map(context => {
+      const request = { id: context.id, appointmentIds: byAssignment.get(context.id) };
+      attachContactDigests(request, context);
+      return request;
+    }));
+    return rows.flatMap(row => row.appointments).sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
+  });
+  return { blocked: true, currentTimeZone: result.currentTimeZone,
+    conflicts: conflicts.map(slot => ({ ...slot, reason: reasons.get(slot.id) })),
+    incomplete: result.references.length > conflicts.length };
 }
 
 async function consultationCommand(actor, operation, input, id, legacy, professionalList = false) {

@@ -1,9 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { CalendarDays, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, UserRound } from 'lucide-react';
 import { adjacentMonth, agendaDate, agendaMonthLabel, agendaShortDate, agendaToday, monthRange } from './episodeWorkspaceDates';
 import { calendarWeeks, dateInMonth, shiftCivilDay } from './temporalPickerDates';
 
-function Picker({ label, value, placeholder, icon, panelRole, invalid, children }) {
+function Picker({ label, value, placeholder, icon, panelRole, invalid, viewportOnly, compact, children }) {
   const Icon = icon;
   const id = useId();
   const trigger = useRef(null);
@@ -24,15 +24,21 @@ function Picker({ label, value, placeholder, icon, panelRole, invalid, children 
     const position = () => {
       const bounds = anchor.getBoundingClientRect();
       const viewport = document.documentElement;
-      const height = window.visualViewport?.height ?? viewport.clientHeight;
-      const above = bounds.top - gap * 2;
-      const below = height - bounds.bottom - gap * 2;
+      const visible = window.visualViewport;
+      const modal = viewportOnly ? null : anchor.closest('dialog[open]')?.getBoundingClientRect();
+      const left = Math.max(visible?.offsetLeft ?? 0, modal?.left ?? 0);
+      const top = Math.max(visible?.offsetTop ?? 0, modal?.top ?? 0);
+      const right = Math.min((visible?.offsetLeft ?? 0) + (visible?.width ?? viewport.clientWidth), modal?.right ?? viewport.clientWidth);
+      const bottom = Math.min((visible?.offsetTop ?? 0) + (visible?.height ?? viewport.clientHeight), modal?.bottom ?? viewport.clientHeight);
+      const above = bounds.top - top - gap * 2;
+      const below = bottom - bounds.bottom - gap * 2;
       const useAbove = below < element.scrollHeight && above > below;
 
+      element.style.maxWidth = Math.max(0, right - left - gap * 2) + 'px';
       element.style.maxHeight = Math.max(0, useAbove ? above : below) + 'px';
       element.style.top = useAbove ? 'auto' : bounds.bottom + gap + 'px';
       element.style.bottom = useAbove ? viewport.clientHeight - bounds.top + gap + 'px' : 'auto';
-      element.style.left = Math.max(gap, Math.min(bounds.left, viewport.clientWidth - element.offsetWidth - gap)) + 'px';
+      element.style.left = Math.max(left + gap, Math.min(bounds.left, right - element.offsetWidth - gap)) + 'px';
     };
 
     position();
@@ -45,12 +51,12 @@ function Picker({ label, value, placeholder, icon, panelRole, invalid, children 
       window.removeEventListener('scroll', position, true);
       window.visualViewport?.removeEventListener('resize', position);
     };
-  }, [open]);
+  }, [open, viewportOnly]);
 
   return <div className="care-temporal-field">
-    <span id={id + '-label'}>{label}</span>
+    <span className={compact ? 'sr-only' : undefined} id={id + '-label'}>{label}</span>
     <button ref={trigger} className="care-temporal-trigger" type="button" popoverTarget={id}
-      aria-labelledby={id + '-label ' + id + '-value'} aria-haspopup={panelRole} aria-expanded={open}
+      aria-labelledby={id + '-label' + (!compact || value ? ' ' + id + '-value' : '')} aria-haspopup={panelRole} aria-expanded={open}
       aria-controls={id} aria-invalid={invalid || undefined}
       onKeyDown={event => {
         if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -72,6 +78,7 @@ function Picker({ label, value, placeholder, icon, panelRole, invalid, children 
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();
+          event.stopPropagation();
           close();
         }
       }}>
@@ -100,6 +107,31 @@ export function TemporalSelect({ label, value, options, onChange }) {
         {title}{id === value && <Check size={16} aria-hidden="true" />}
       </button>)}
     </div>
+  </Picker>;
+}
+
+function PatientOptions({ options, value, onChange }) {
+  const [query, setQuery] = useState('');
+  const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es-MX');
+  const results = options.filter(([, name]) => normalize(name).includes(normalize(query.trim())));
+  return <>
+    {options.length > 6 && <input className="care-control agenda-patient-search" aria-label="Buscar paciente" placeholder="Buscar por nombre"
+      value={query} onChange={event => setQuery(event.target.value)} data-picker-focus="true"
+      onKeyDown={event => { if (event.key === 'ArrowDown') event.currentTarget.nextElementSibling?.querySelector('button')?.focus(); }} />}
+    <div className="care-temporal-options" role="listbox" aria-label="Pacientes disponibles" onKeyDown={event => focusOption(event, 1, '[role="option"]')}>
+      {results.map(([id, name], index) => <button key={id} type="button" className="care-temporal-option" role="option"
+        aria-selected={id === value} tabIndex={id === value || index === 0 ? 0 : -1}
+        data-picker-focus={options.length <= 6 && (value ? id === value : index === 0)} data-picker-commit
+        onClick={() => onChange(id)}><UserRound size={16} aria-hidden="true" /> <span>{name}</span>{id === value && <Check size={16} aria-hidden="true" />}</button>)}
+    </div>
+    {!results.length && <p className="care-empty" role="status">Sin coincidencias.</p>}
+  </>;
+}
+
+export function PatientPicker({ value, options, onChange }) {
+  return <Picker label="Paciente" value={options.find(([id]) => id === value)?.[1]} placeholder="Seleccionar paciente"
+    icon={UserRound} panelRole="dialog" viewportOnly>
+    <PatientOptions options={options} value={value} onChange={onChange} />
   </Picker>;
 }
 
@@ -224,10 +256,39 @@ function CalendarPanel({ value, monthOnly, select }) {
   </div>;
 }
 
-export function TemporalDatePicker({ label, value, onChange, monthOnly = false, invalid }) {
+export function TemporalDatePicker({ label, value, onChange, monthOnly = false, invalid, compact }) {
   const display = value && (monthOnly ? monthRange(value) && agendaMonthLabel(value) : agendaShortDate(value));
   return <Picker label={label} value={display} placeholder={monthOnly ? 'Elegir mes' : 'Elegir fecha'}
-    icon={CalendarDays} panelRole="dialog" invalid={invalid}>
+    icon={CalendarDays} panelRole="dialog" invalid={invalid} compact={compact}>
     <CalendarPanel value={value} monthOnly={monthOnly} select={next => { if (next !== value) onChange(next); }} />
   </Picker>;
+}
+
+export function InlineDatePicker({ label, value, onChange }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const panel = useRef(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (open) panel.current?.querySelector('[data-picker-focus="true"]')?.focus({ preventScroll: true });
+  }, [open]);
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  return <div className="care-temporal-field agenda-inline-calendar">
+    <span id={id + '-label'}>{label}</span>
+    <button ref={trigger} type="button" className="care-temporal-trigger" aria-expanded={open} aria-controls={id}
+      aria-labelledby={id + '-label ' + id + '-date'} onClick={() => setOpen(previous => !previous)}>
+      <CalendarDays size={18} aria-hidden="true" /><span id={id + '-date'}>{value ? agendaShortDate(value) : 'Elegir fecha'}</span><ChevronDown size={16} aria-hidden="true" />
+    </button>
+    <div id={id} role="region" aria-labelledby={id + '-label'} hidden={!open} ref={panel} onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+      {open && <CalendarPanel value={value} select={next => { if (next !== value) onChange(next); close(); }} />}
+    </div>
+  </div>;
 }

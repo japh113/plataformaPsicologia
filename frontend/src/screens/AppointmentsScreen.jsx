@@ -1,9 +1,15 @@
+import AgendaAppointmentRow from '../components/AgendaAppointmentRow';
+import { agendaCounts, agendaPage, agendaStatus } from '../utils/agendaIndicators';
+import AgendaConfiguration from '../components/AgendaConfiguration';
+import AgendaBooking from '../components/AgendaBooking';
+import { TemporalDatePicker, TemporalSelect } from '../components/TemporalPicker';
+import { agendaDate, appointmentLocalTime, appointmentZoneLabel } from '../components/episodeWorkspaceDates';
 import { useCareRead } from '../components/useCareRead';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { getFirstCalendarAppointments } from '../mappers/appointments';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EpisodeAppointmentActions } from '../components/EpisodeAppointmentActions';
-import { Calendar, CalendarPlus, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Repeat2, Save, Trash2, Users, X } from 'lucide-react';
+import { Calendar, CalendarCheck, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Repeat2, Save, Trash2, Users, X } from 'lucide-react';
 import {
   addDaysToDateString,
   buildAppointmentSlotKey,
@@ -61,22 +67,39 @@ import {
 } from './appointmentsScreen.helpers';
 import InlineNotice from '../components/shared/InlineNotice';
 
-function ModalShell({ title, description, onClose, children }) {
+const agendaStatusOptions = [
+  ['todos', 'Todos los estados'], ['programada', 'Programadas'], ['transcurrida', 'Pendientes de asistencia'],
+  ['resolucion', 'Por resolver'], ['completada', 'Completadas'], ['cancelada', 'Canceladas'], ['no asistio', 'Inasistencias'],
+];
+const agendaIndicators = [
+  ['programada', 'Programadas', Calendar, 'appointment'],
+  ['completada', 'Completadas', CalendarCheck, 'status'],
+  ['resolucion', 'Por resolver', Clock3, 'documentation'],
+];
+
+function ModalShell({ title, description, onClose, children, returnFocus }) {
+  const dialog = useRef(null);
+  const label = useId();
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    const previous = returnFocus?.current || document.activeElement;
+    modal.showModal();
+    return () => { modal.close(); previous?.focus(); };
+  }, [returnFocus]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-[2px]">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+    <dialog ref={dialog} aria-labelledby={label} className="care-dialog agenda-management-dialog"
+      onCancel={event => { event.preventDefault(); onClose(); }}>
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
           <div>
-            <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+            <h3 id={label} className="text-lg font-bold text-slate-900">{title}</h3>
             {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
           </div>
-          <button type="button" onClick={onClose} className="inline-flex items-center justify-center rounded-full border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-50 hover:text-slate-800">
-            <X size={18} />
+          <button type="button" aria-label="Cerrar" onClick={onClose} className="inline-flex items-center justify-center rounded-full border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-50 hover:text-slate-800">
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <div className="overflow-y-auto px-5 py-5">{children}</div>
-      </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -148,16 +171,35 @@ const getAppointmentsEmptyStateCopy = ({
 };
 
 export default function AppointmentsScreen({
-  viewContext, booking, episodeCalendar, firstAppointments: previousFirstAppointments,
+  viewContext, booking, episodeCalendar, agendaSettings, firstAppointments: previousFirstAppointments,
   firstAppointmentsUnknown: previousFirstAppointmentsUnknown, firstAppointmentsError: previousFirstAppointmentsError, onOpenFirstAppointment, onOpenCareDirectory, onEpisodeAppointmentChange, legacyCalendarUnknown, legacyCalendarError, onRetryLegacyCalendar,
   currentUser, patients = [], appointments, waitlistEntries = [], availability, availabilityDraft, availabilityExceptions, todayDate, onOpenPatient, onOpenAppointmentSession, onCreateAppointment, onUpdateAppointment, onCancelFutureRecurringAppointments, onCreateAppointmentWaitlist, onDeleteAppointmentWaitlist, onReorderAppointmentWaitlist, onUpdateAvailability, onChangeAvailabilityDraft, onUpsertAvailabilityException, onCreateAvailabilityExceptionRange, onUpdateAvailabilityExceptionRange, onDeleteAvailabilityExceptionRange, onDeleteAvailabilityException,
   isSavingAppointment = false, processingAppointmentId = null, appointmentActionError = '', onDismissAppointmentError, isSavingWaitlist = false, processingWaitlistId = null, waitlistActionError = '', onDismissWaitlistError, isSavingAvailability = false, availabilityActionError = '', onDismissAvailabilityError, isSavingAvailabilityException = false, availabilityExceptionActionError = '', onDismissAvailabilityExceptionError,
 }) {
   const isPsychologist = currentUser?.role === 'psychologist';
+  const consolidated = episodeCalendar?.consolidated === true && !booking;
+  const [layout, setLayout] = useState(viewContext?.layout ?? 'wide');
+  const [focusedAppointment, setFocusedAppointment] = useState(null);
+  const lastFocusedAppointment = useRef(null);
   const initialFocusedDate = viewContext?.anchorDate || viewContext?.date || todayDate;
   const initialSelectedDate = typeof viewContext?.date !== 'undefined' ? viewContext.date : (isPsychologist ? todayDate : '');
   const [selectedDate, setSelectedDate] = useState(() => initialSelectedDate);
   const [statusFilter, setStatusFilter] = useState(viewContext?.statusFilter ?? 'todos');
+  const [statusFilters, setStatusFilters] = useState(viewContext?.statusFilters ?? []);
+  const [listOffset, setListOffset] = useState(viewContext?.listOffset ?? 0);
+  const agendaScreen = useRef(null);
+  const configurationTrigger = useRef(null);
+  const [agendaWidth, setAgendaWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = agendaScreen.current;
+    if (!consolidated || !element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setAgendaWidth(entry.contentRect.width / rootSize);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [consolidated]);
   const [sessionCoverageFilter, setSessionCoverageFilter] = useState(viewContext?.sessionCoverageFilter ?? 'todos');
   const [patientTimelineFilter, setPatientTimelineFilter] = useState(viewContext?.patientTimelineFilter ?? 'todos');
   const [editingAppointmentId, setEditingAppointmentId] = useState(null);
@@ -211,7 +253,7 @@ export default function AppointmentsScreen({
     if (appointment.episodeAppointment) {
       if (patientTimelineFilter === 'proximas') return appointment.episodeAppointment.upcoming;
       if (patientTimelineFilter === 'historial') return !appointment.episodeAppointment.upcoming;
-      if (patientTimelineFilter === 'cambios') return appointment.estado === 'cancelada';
+      if (patientTimelineFilter === 'cambios') return ['cancelada', 'no asistio'].includes(appointment.estado);
     }
     const appointmentDateTime = getAppointmentDateTime(appointment);
 
@@ -258,24 +300,33 @@ export default function AppointmentsScreen({
     ? windowRead.error || outsideRead.error || (windowRead.incomplete || outsideRead.incomplete ? 'Se alcanzó el límite de consulta.' : '')
     : previousFirstAppointmentsError;
   const displayAppointments = useMemo(() => firstAppointments ? [...appointments, ...firstAppointments] : appointments, [appointments, firstAppointments]);
+  const counts = useMemo(() => agendaCounts(windowSlots, Boolean(windowRead.data) && !windowRead.incomplete),
+    [windowSlots, windowRead.data, windowRead.incomplete]);
   const appointmentsForCalendar = useMemo(
     () =>
       displayAppointments.filter((appointment) => {
+        const operationalStatus = appointment.source === 'episode' || appointment.estado !== 'pendiente'
+          ? agendaStatus(appointment) : getAppointmentDisplayStatus(appointment) === 'por cerrar' ? 'transcurrida' : 'programada';
+        const matchesOperationalStatus = !consolidated || statusFilters.length === 0 || statusFilters.includes(operationalStatus);
         const matchesStatus = statusFilter === 'todos'
           ? true
           : statusFilter === 'pendiente'
             ? ['pendiente', 'por cerrar'].includes(getAppointmentDisplayStatus(appointment))
-            : appointment.estado === statusFilter;
-        return matchesStatus && matchesSessionCoverageFilter(appointment) && matchesPatientTimelineFilter(appointment);
+            : appointment.source === 'episode'
+              ? agendaStatus(appointment) === statusFilter
+              : statusFilter === 'transcurrida' ? getAppointmentDisplayStatus(appointment) === 'por cerrar'
+                : statusFilter === 'programada' ? getAppointmentDisplayStatus(appointment) === 'pendiente'
+                  : appointment.estado === statusFilter;
+        return matchesOperationalStatus && matchesStatus && matchesSessionCoverageFilter(appointment) && matchesPatientTimelineFilter(appointment);
       }),
-    [displayAppointments, matchesPatientTimelineFilter, matchesSessionCoverageFilter, statusFilter],
+    [consolidated, displayAppointments, matchesPatientTimelineFilter, matchesSessionCoverageFilter, statusFilter, statusFilters],
   );
   const activeSummaryFilter = useMemo(() => {
-    if (statusFilter === 'completada' && sessionCoverageFilter === 'missing') {
+    if ((consolidated || statusFilter === 'completada') && sessionCoverageFilter === 'missing') {
       return 'missing';
     }
 
-    if (statusFilter === 'completada' && sessionCoverageFilter === 'registered') {
+    if ((consolidated || statusFilter === 'completada') && sessionCoverageFilter === 'registered') {
       return 'registered';
     }
 
@@ -284,8 +335,8 @@ export default function AppointmentsScreen({
     }
 
     return 'none';
-  }, [sessionCoverageFilter, statusFilter]);
-  const hasActiveFilters = Boolean(selectedDate) || statusFilter !== 'todos' || sessionCoverageFilter !== 'todos' || patientTimelineFilter !== 'todos';
+  }, [consolidated, sessionCoverageFilter, statusFilter]);
+  const hasActiveFilters = Boolean(selectedDate) || statusFilters.length > 0 || statusFilter !== 'todos' || sessionCoverageFilter !== 'todos' || patientTimelineFilter !== 'todos';
   const appointmentsEmptyState = useMemo(
     () =>
       getAppointmentsEmptyStateCopy({
@@ -392,9 +443,24 @@ export default function AppointmentsScreen({
 
   const filteredAppointments = appointmentsForCalendar.filter(appointment => selectedDate
     ? appointment.fecha === selectedDate : !episodeCalendar || (appointment.fecha >= rangeFrom && appointment.fecha <= rangeThrough));
+  if (consolidated) filteredAppointments.sort((left, right) =>
+    left.fecha.localeCompare(right.fecha) || left.hora24.localeCompare(right.hora24) ||
+    (left.episodeAppointment?.startsAt || '').localeCompare(right.episodeAppointment?.startsAt || '') ||
+    (left.source || '').localeCompare(right.source || '') || String(left.id).localeCompare(String(right.id)));
+  const pageSize = agendaWidth > 0 && (agendaWidth < 46 || (layout === 'workspace' && agendaWidth >= 66)) ? 5 : 10;
+  const focusIndex = focusedAppointment ? filteredAppointments.findIndex(row => row.source === 'episode' && row.id === focusedAppointment.id) : -1;
+  const { page, pageCount, firstRow } = agendaPage(filteredAppointments.length, pageSize, listOffset, focusIndex);
+  const visibleAppointments = consolidated ? filteredAppointments.slice(firstRow, firstRow + pageSize) : filteredAppointments;
   const calendarContext = {
-    date: selectedDate, anchorDate: calendarAnchorDate, calendarView, statusFilter, sessionCoverageFilter, patientTimelineFilter,
+    date: selectedDate, anchorDate: calendarAnchorDate, calendarView, statusFilter, statusFilters, sessionCoverageFilter, patientTimelineFilter, layout, listOffset: firstRow,
   };
+  useEffect(() => {
+    if (!focusedAppointment || lastFocusedAppointment.current === focusedAppointment) return;
+    const row = document.getElementById('agenda-cita-' + focusedAppointment.id);
+    if (!row) return;
+    lastFocusedAppointment.current = focusedAppointment;
+    row.focus();
+  }, [focusedAppointment, firstAppointments, firstRow]);
   const waitlistEntriesBySlot = useMemo(() => {
     const nextMap = new Map();
 
@@ -831,30 +897,84 @@ export default function AppointmentsScreen({
     return true;
   };
   const handleSelectDate = (date) => {
+    setListOffset(0);
+    setFocusedAppointment(null);
     setSelectedDate(date);
     booking?.onDateChange(date);
     if (!date) return;
     setCalendarAnchorDate(date);
     onDismissAppointmentError?.();
   };
-  const handleMoveCalendar = (direction) => setCalendarAnchorDate((currentDate) => calendarView === 'month' ? shiftDateByMonths(currentDate, direction) : shiftDateByDays(currentDate, direction * 7));
+  const toggleDate = date => handleSelectDate(consolidated && date === selectedDate ? '' : date);
+  const reviewConflict = slot => {
+    handleSelectDate(slot.date);
+    setStatusFilter('todos');
+    setStatusFilters([]);
+    setSessionCoverageFilter('todos');
+    setFocusedAppointment({ id: slot.id });
+  };
+  function toggleStatus(value) {
+    setListOffset(0);
+    setFocusedAppointment(null);
+    setStatusFilters(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value]);
+  }
+  function changePreviousDocumentation(value) {
+    setListOffset(0);
+    setFocusedAppointment(null);
+    setSessionCoverageFilter(value);
+  }
+  const changeOperationalFilter = value => {
+    setStatusFilter(value);
+    setSessionCoverageFilter('todos');
+    setPatientTimelineFilter('todos');
+  };
+  function navigateCalendar(anchor, view = calendarView) {
+    setListOffset(0);
+    setFocusedAppointment(null);
+    setCalendarAnchorDate(anchor);
+    if (!consolidated || !selectedDate) return;
+    const range = view === 'month' ? getMonthDates(anchor) : getWeekDates(anchor);
+    if (!range.some(day => day.isoDate === selectedDate)) setSelectedDate('');
+  }
+  function changeCalendarView(view) {
+    if (calendarView === view) return;
+    setCalendarView(view);
+    navigateCalendar(calendarAnchorDate, view);
+  }
+  const handleMoveCalendar = direction => navigateCalendar(calendarView === 'month'
+    ? shiftDateByMonths(calendarAnchorDate, direction) : shiftDateByDays(calendarAnchorDate, direction * 7));
   const handleResetCalendar = () => {
-    setCalendarAnchorDate(todayDate);
-    if (selectedDate) handleSelectDate(isPsychologist ? todayDate : '');
+    navigateCalendar(todayDate);
+    if (!consolidated && selectedDate) handleSelectDate(isPsychologist ? todayDate : '');
   };
   const handleClearFilters = () => {
     setSelectedDate('');
+    setListOffset(0);
+    setFocusedAppointment(null);
     setStatusFilter('todos');
+    setStatusFilters([]);
     setSessionCoverageFilter('todos');
     setPatientTimelineFilter('todos');
   };
   const handleSummaryFilter = (summaryKey) => {
+    if (consolidated) {
+      if (summaryKey === 'pending') {
+        setStatusFilter(statusFilter === 'pendiente' ? 'todos' : 'pendiente');
+        changePreviousDocumentation('todos');
+      } else {
+        setStatusFilter('todos');
+        changePreviousDocumentation(activeSummaryFilter === summaryKey ? 'todos' : summaryKey);
+      }
+      return;
+    }
     if (activeSummaryFilter === summaryKey) {
       handleClearFilters();
       return;
     }
 
     setSelectedDate('');
+    setListOffset(0);
+    setFocusedAppointment(null);
 
     if (summaryKey === 'missing') {
       setStatusFilter('completada');
@@ -1001,14 +1121,19 @@ export default function AppointmentsScreen({
   const calendarTitle = isPsychologist
     ? (calendarView === 'month' ? 'Vista Mensual' : 'Vista Semanal')
     : (calendarView === 'month' ? 'Tu calendario mensual' : 'Tu calendario semanal');
-  const calendarSubtitle = isPsychologist
-    ? (calendarView === 'month'
-      ? 'Explora el mes completo con una cuadricula de calendario y toca un dia para enfocar el listado.'
-      : 'Explora la semana y selecciona un dia para enfocar el listado.')
-    : (calendarView === 'month'
-      ? 'Revisa tus citas del mes y toca un dia para ver mejor tu seguimiento.'
-      : 'Revisa tu semana clinica y toca un dia para enfocar tu historial.');
+  const calendarSubtitle = 'Selecciona un día para ver sus citas.';
   const calendarRangeLabel = calendarView === 'month' ? monthLabel : weekRangeLabel;
+  const calendarChipLabel = (appointment, monthly = false) => {
+    if (consolidated && appointment.source === 'episode') {
+      const participant = isPsychologist ? appointment.patientName : appointment.professionalName;
+      return <span className="agenda-chip-label" title={appointment.hora24 + (participant ? ' · ' + participant : '')}>
+        <span className="agenda-chip-time">{appointment.hora24}</span>
+        {participant && <span className="truncate">{participant}</span>}
+      </span>;
+    }
+    return <span className="truncate">{monthly ? appointment.hora24 : appointment.hora}
+      {appointment.source === 'episode' && ' · ' + (appointment.patientName || appointment.title || 'Primera cita')}</span>;
+  };
   const blockSummary = selectedDayAvailability.isUnavailable
     ? 'Excepcion: dia no disponible'
     : selectedDayBlocks.length > 0
@@ -1056,21 +1181,22 @@ export default function AppointmentsScreen({
             <h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 text-indigo-500" size={20} /> {calendarTitle}</h3>
             <p className="text-sm text-gray-500 mt-1">{booking ? 'Elige un día para consultar sus horarios disponibles.' : calendarSubtitle}</p>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="agenda-calendar-controls">
             <div className="inline-flex rounded-lg border border-gray-300 bg-gray-50 p-1">
-              <button type="button" onClick={() => setCalendarView('week')} className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${calendarView === 'week' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Semanal</button>
-              <button type="button" onClick={() => setCalendarView('month')} className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${calendarView === 'month' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Mensual</button>
+              <button type="button" aria-pressed={calendarView === 'week'} onClick={() => changeCalendarView('week')} className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${calendarView === 'week' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Semanal</button>
+              <button type="button" aria-pressed={calendarView === 'month'} onClick={() => changeCalendarView('month')} className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${calendarView === 'month' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Mensual</button>
             </div>
+            {consolidated && <TemporalDatePicker label="Elegir fecha" value={selectedDate} onChange={handleSelectDate} compact />}
             <div className="flex flex-wrap items-center gap-2">
               <span className="basis-full text-sm font-semibold capitalize text-gray-700 sm:min-w-32 sm:basis-auto sm:text-center">{calendarRangeLabel}</span>
-              <button type="button" onClick={() => handleMoveCalendar(-1)} className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white p-2 text-gray-600 hover:bg-gray-50 transition"><ChevronLeft size={18} /></button>
+              <button type="button" aria-label={calendarView === 'month' ? 'Mes anterior' : 'Semana anterior'} onClick={() => handleMoveCalendar(-1)} className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white p-2 text-gray-600 hover:bg-gray-50 transition"><ChevronLeft size={18} /></button>
               <button type="button" onClick={handleResetCalendar} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 transition">{calendarView === 'month' ? 'Este mes' : 'Esta semana'}</button>
-              <button type="button" onClick={() => handleMoveCalendar(1)} className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white p-2 text-gray-600 hover:bg-gray-50 transition"><ChevronRight size={18} /></button>
+              <button type="button" aria-label={calendarView === 'month' ? 'Mes siguiente' : 'Semana siguiente'} onClick={() => handleMoveCalendar(1)} className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white p-2 text-gray-600 hover:bg-gray-50 transition"><ChevronRight size={18} /></button>
             </div>
           </div>
         </div>
 
-        {isPsychologist && (
+        {isPsychologist && (!consolidated || appointments.length > 0 || availabilityExceptions.length > 0) && (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2">
             {availabilityExceptions.length > 0 && <>
               <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">Excepciones</span>
@@ -1083,7 +1209,7 @@ export default function AppointmentsScreen({
                 Horario especial
               </span>
             </>}
-            {!booking && <><span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${getSessionBadgeClasses('registered')}`}>
+            {!booking && (!consolidated || appointments.length > 0) && <><span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${getSessionBadgeClasses('registered')}`}>
               <span className={`mr-1.5 h-2 w-2 rounded-full ring-4 ${getSessionIndicatorClasses('registered')}`} />
               Nota clinica registrada
             </span>
@@ -1103,7 +1229,7 @@ export default function AppointmentsScreen({
         )}
 
         {calendarView === 'week' ? (
-          <div className={booking ? 'grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7' : 'grid grid-cols-1 gap-3 md:grid-cols-7'}>
+          <div className={booking ? 'grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7' : 'grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-7'}>
             {weekDates.map((weekDate) => {
               const dayAppointments = weeklyAppointments[weekDate.isoDate] || [];
               const visibleDayAppointments = getVisibleCalendarAppointments(dayAppointments, 3);
@@ -1113,7 +1239,7 @@ export default function AppointmentsScreen({
               const isHovered = hoveredDate === weekDate.isoDate;
               const isToday = weekDate.isoDate === todayDate;
               return (
-                <button key={weekDate.isoDate} type="button" onClick={() => handleSelectDate(weekDate.isoDate)} className={`rounded-2xl border p-3 text-left transition ${isActive ? 'border-indigo-500 bg-indigo-50 shadow-sm ring-2 ring-indigo-100' : dayException ? getExceptionCellAccent(dayException.isUnavailable) : isHovered ? 'border-indigo-300 bg-indigo-50/60' : isToday ? 'border-indigo-200 bg-white' : 'border-gray-200 bg-gray-50 hover:bg-white'}`}>
+                <button key={weekDate.isoDate} type="button" aria-pressed={isActive} aria-current={isToday ? 'date' : undefined} onClick={() => toggleDate(weekDate.isoDate)} className={`rounded-2xl border p-3 text-left transition ${isActive ? 'border-indigo-500 bg-indigo-50 shadow-sm ring-2 ring-indigo-100' : dayException ? getExceptionCellAccent(dayException.isUnavailable) : isHovered ? 'border-indigo-300 bg-indigo-50/60' : isToday ? 'border-indigo-200 bg-white' : 'border-gray-200 bg-gray-50 hover:bg-white'}`}>
                   <div className="flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">{weekDate.shortWeekday}</span><div className="flex items-center gap-1.5">{dayException && <span className={`inline-flex h-2.5 w-2.5 rounded-full ring-4 ${getExceptionDotClasses(dayException.isUnavailable)}`} />}{isToday && <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Hoy</span>}</div></div>
                   <p className="mt-2 text-sm font-bold text-gray-900">{weekDate.shortLabel}</p>
                   {dayException && <div className={`mt-2 inline-flex max-w-full items-center rounded-full border px-2 py-1 text-[10px] font-semibold leading-none ${getExceptionPillClasses(dayException.isUnavailable)}`}>{dayException.isUnavailable ? 'Dia bloqueado' : 'Horario especial'}</div>}
@@ -1121,12 +1247,14 @@ export default function AppointmentsScreen({
                     {visibleDayAppointmentGroups.map((group) => {
                       const renderChip = (appointment) => {
                         const sessionState = getAppointmentSessionState(appointment, appointmentSessionIds.has(appointment.id));
-                        const displayStatus = appointment.source === 'episode' ? appointment.estado : getAppointmentDisplayStatus(appointment);
+                        const displayStatus = appointment.source === 'episode'
+                          ? ['transcurrida', 'resolucion'].includes(agendaStatus(appointment)) ? 'por cerrar' : appointment.estado
+                          : getAppointmentDisplayStatus(appointment);
                         const showWaitlistIndicator = appointment.estado === 'pendiente' && appointment.waitlistCount > 0;
                         const showSessionIndicator = !booking && appointment.source !== 'episode' && (isPsychologist ? sessionState !== 'none' : sessionState === 'registered');
                         return (
                           <div key={(appointment.source ?? 'legacy') + ':' + appointment.id} className={`flex min-w-0 items-center justify-between gap-2 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold leading-none ${getMiniAppointmentChip(displayStatus)} ${group.length > 1 ? 'max-w-[48%] flex-1' : ''}`}>
-                            <p className="truncate">{appointment.hora}{appointment.source === 'episode' && ' · ' + (appointment.title || 'Primera cita')}</p>
+                            {calendarChipLabel(appointment)}
                             <div className="flex items-center gap-1.5">
                               {appointment.recurrenciaGrupoId && (
                                 <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/70 text-slate-500" title="Cita recurrente">
@@ -1150,7 +1278,7 @@ export default function AppointmentsScreen({
                         </div>
                       );
                     })}
-                    {dayAppointments.length === 0 && <div className="rounded-xl border border-dashed border-gray-200 px-2.5 py-3 text-center text-[11px] text-gray-500">{dayException?.isUnavailable ? 'Día bloqueado' : booking || firstAppointmentsUnknown || legacyCalendarUnknown ? 'Ver horarios' : 'Libre'}</div>}
+                    {dayAppointments.length === 0 && <div className="rounded-xl border border-dashed border-gray-200 px-2.5 py-3 text-center text-[11px] text-gray-500">{dayException?.isUnavailable ? 'Día bloqueado' : firstAppointmentsUnknown || legacyCalendarUnknown ? 'Por confirmar' : booking ? 'Ver horarios' : consolidated ? 'Sin citas visibles' : 'Libre'}</div>}
                     {dayAppointments.length > visibleDayAppointments.length && <p className="text-[11px] font-medium text-indigo-600">+{dayAppointments.length - visibleDayAppointments.length} mas</p>}
                   </div>
                 </button>
@@ -1170,19 +1298,21 @@ export default function AppointmentsScreen({
                 const isHovered = hoveredDate === monthDate.isoDate;
                 const isToday = monthDate.isoDate === todayDate;
                 return (
-                  <button key={monthDate.isoDate} type="button" onClick={() => handleSelectDate(monthDate.isoDate)} className={`h-24 sm:h-28 border-b border-r p-2 text-left align-top transition ${isActive ? 'bg-indigo-50/80 ring-1 ring-inset ring-indigo-200' : dayException ? (dayException.isUnavailable ? 'bg-red-50/40' : 'bg-amber-50/40') : isHovered ? 'bg-indigo-50/50' : monthDate.isCurrentMonth ? 'bg-white hover:bg-slate-50' : 'bg-slate-50/70 hover:bg-slate-50'}`}>
+                  <button key={monthDate.isoDate} type="button" onClick={() => toggleDate(monthDate.isoDate)} aria-pressed={isActive} aria-current={isToday ? 'date' : undefined} className={`agenda-month-day min-w-0 border-b border-r p-1 sm:p-2 text-left align-top transition ${isActive ? 'bg-indigo-50/80 ring-1 ring-inset ring-indigo-200' : dayException ? (dayException.isUnavailable ? 'bg-red-50/40' : 'bg-amber-50/40') : isHovered ? 'bg-indigo-50/50' : monthDate.isCurrentMonth ? 'bg-white hover:bg-slate-50' : 'bg-slate-50/70 hover:bg-slate-50'}`}>
                     <div className="flex h-full flex-col">
                       <div className="flex items-center justify-between"><span className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold transition ${getDayNumberBadge({ isToday, isActive, isHovered, isCurrentMonth: monthDate.isCurrentMonth })}`}>{monthDate.dayNumber}</span>{dayException && <span className={`inline-flex h-2.5 w-2.5 rounded-full ring-4 ${getExceptionDotClasses(dayException.isUnavailable)}`} title={dayException.isUnavailable ? 'Dia bloqueado' : 'Horario especial'} />}</div>
                       {dayException && <div className={`mt-1 inline-flex w-fit rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] ${getExceptionPillClasses(dayException.isUnavailable)}`}>{dayException.isUnavailable ? 'Bloqueado' : 'Especial'}</div>}
                       <div className="mt-2 flex-1 space-y-1 overflow-hidden">{visibleDayAppointmentGroups.map((group) => {
                         const renderChip = (appointment) => {
                           const sessionState = getAppointmentSessionState(appointment, appointmentSessionIds.has(appointment.id));
-                          const displayStatus = appointment.source === 'episode' ? appointment.estado : getAppointmentDisplayStatus(appointment);
+                          const displayStatus = appointment.source === 'episode'
+                          ? ['transcurrida', 'resolucion'].includes(agendaStatus(appointment)) ? 'por cerrar' : appointment.estado
+                          : getAppointmentDisplayStatus(appointment);
                           const showWaitlistIndicator = appointment.estado === 'pendiente' && appointment.waitlistCount > 0;
                           const showSessionIndicator = !booking && appointment.source !== 'episode' && (isPsychologist ? sessionState !== 'none' : sessionState === 'registered');
                           return (
                             <div key={(appointment.source ?? 'legacy') + ':' + appointment.id} className={`flex min-w-0 items-center justify-between gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold leading-none ${getMiniAppointmentChip(displayStatus)} ${group.length > 1 ? 'max-w-[48%] flex-1' : ''}`}>
-                              <div className="truncate">{appointment.hora}{appointment.source === 'episode' && ' · ' + (appointment.title || 'Primera cita')}</div>
+                              {calendarChipLabel(appointment, true)}
                               <div className="flex items-center gap-1">
                                 {appointment.recurrenciaGrupoId && (
                                   <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-white/70 text-slate-500" title="Cita recurrente">
@@ -1224,159 +1354,32 @@ export default function AppointmentsScreen({
     </section>
   </div>;
 
-  return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      {waitlistSuccessMessage && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p>{waitlistSuccessMessage}</p>
-            <button
-              type="button"
-              onClick={() => setWaitlistSuccessMessage('')}
-              className="text-sm font-semibold text-emerald-700 transition hover:text-emerald-900"
-            >
-              Cerrar
-            </button>
+  const appointmentList = (
+        <div className="care-card agenda-appointment-list">
+          <div className="agenda-list-heading mb-4">
+            <h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 shrink-0 text-indigo-500" size={20} aria-hidden="true" /> {consolidated && selectedDate ? 'Citas del ' + agendaDate(selectedDate) : 'Citas registradas'}</h3>
+            <span className="whitespace-nowrap text-xs text-gray-500 font-semibold">
+              {firstAppointmentsUnknown || legacyCalendarUnknown
+                ? filteredAppointments.length === 0 ? 'Por confirmar' : `${filteredAppointments.length} ${filteredAppointments.length === 1 ? 'confirmado' : 'confirmados'}`
+                : `${filteredAppointments.length} ${filteredAppointments.length === 1 ? 'resultado' : 'resultados'}`}
+            </span>
           </div>
-        </div>
-      )}
-
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl md:text-2xl font-bold text-gray-800">{isPsychologist ? 'Agenda de Citas' : 'Mis Citas'}</h2>
-          <p className="text-sm md:text-base text-gray-500">{isPsychologist ? 'Gestiona citas, registra notas clinicas y da seguimiento al calendario clinico.' : 'Consulta tu agenda personal, tus cambios recientes y el estado de cada cita.'}</p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <input type="date" value={selectedDate} onChange={(event) => handleSelectDate(event.target.value)} className="px-3 py-2.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
-          <button type="button" onClick={() => handleSelectDate('')} className="px-3 py-2.5 border border-gray-300 rounded-lg bg-white text-sm font-medium text-gray-600 hover:bg-gray-50 transition">{isPsychologist ? 'Ver todas' : 'Quitar fecha'}</button>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="px-3 py-2.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-            <option value="todos">Todos los estados</option>
-            <option value="pendiente">Pendientes y por cerrar</option>
-            <option value="completada">Completadas</option>
-            <option value="no asistio">No asistio</option>
-            <option value="cancelada">Canceladas</option>
-          </select>
-          {isPsychologist && <select value={sessionCoverageFilter} onChange={(event) => setSessionCoverageFilter(event.target.value)} className="px-3 py-2.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-            <option value="todos">Todas las notas clinicas</option>
-            <option value="missing">Completadas sin nota clinica</option>
-            <option value="registered">Completadas con nota clinica</option>
-          </select>}
-          {hasActiveFilters && <button type="button" onClick={handleClearFilters} className="px-3 py-2.5 border border-slate-300 rounded-lg bg-white text-sm font-medium text-slate-600 hover:bg-slate-50 transition">Limpiar filtros</button>}
-        </div>
-      </div>
-
-      {!isPsychologist && (
-        <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedDate('');
-              setPatientTimelineFilter((current) => (current === 'proximas' ? 'todos' : 'proximas'));
-            }}
-            className={`rounded-2xl border p-4 text-left transition ${patientTimelineFilter === 'proximas' ? 'border-indigo-400 bg-indigo-100 ring-2 ring-indigo-200' : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100/70'}`}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-700">Proximas</p>
-            <p className="mt-2 text-3xl font-black text-indigo-900">{firstAppointmentsUnknown || legacyCalendarUnknown ? '—' : patientTimelineSummary.upcoming}</p>
-            <p className="mt-1 text-sm text-indigo-800">Tus citas futuras activas.</p>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedDate('');
-              setPatientTimelineFilter((current) => (current === 'historial' ? 'todos' : 'historial'));
-            }}
-            className={`rounded-2xl border p-4 text-left transition ${patientTimelineFilter === 'historial' ? 'border-slate-400 bg-slate-100 ring-2 ring-slate-200' : 'border-slate-200 bg-slate-50 hover:bg-slate-100/70'}`}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-700">Historial</p>
-            <p className="mt-2 text-3xl font-black text-slate-900">{firstAppointmentsUnknown || legacyCalendarUnknown ? '—' : patientTimelineSummary.history}</p>
-            <p className="mt-1 text-sm text-slate-700">Citas ya transcurridas o cerradas.</p>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedDate('');
-              setPatientTimelineFilter((current) => (current === 'cambios' ? 'todos' : 'cambios'));
-            }}
-            className={`rounded-2xl border p-4 text-left transition ${patientTimelineFilter === 'cambios' ? 'border-amber-400 bg-amber-100 ring-2 ring-amber-200' : 'border-amber-200 bg-amber-50 hover:bg-amber-100/70'}`}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-700">Cambios</p>
-            <p className="mt-2 text-3xl font-black text-amber-900">{firstAppointmentsUnknown || legacyCalendarUnknown ? '—' : patientTimelineSummary.changed}</p>
-            <p className="mt-1 text-sm text-amber-800">Canceladas o marcadas como no asistio.</p>
-          </button>
-        </section>
-      )}
-
-      {isPsychologist && (
-        <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <button type="button" onClick={() => handleSummaryFilter('missing')} className={`rounded-2xl border p-4 text-left transition ${activeSummaryFilter === 'missing' ? 'border-sky-400 bg-sky-100 ring-2 ring-sky-200' : 'border-sky-200 bg-sky-50 hover:bg-sky-100/70'}`}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">Pendiente clinico</p>
-            <p className="mt-2 text-3xl font-black text-sky-900">{legacyCalendarUnknown ? '—' : clinicalSummary.completedWithoutSession}</p>
-            <p className="mt-1 text-sm text-sky-800">Citas completadas sin nota clinica registrada.</p>
-          </button>
-          <button type="button" onClick={() => handleSummaryFilter('registered')} className={`rounded-2xl border p-4 text-left transition ${activeSummaryFilter === 'registered' ? 'border-emerald-400 bg-emerald-100 ring-2 ring-emerald-200' : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100/70'}`}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700">Cierre clinico</p>
-            <p className="mt-2 text-3xl font-black text-emerald-900">{legacyCalendarUnknown ? '—' : clinicalSummary.completedWithSession}</p>
-            <p className="mt-1 text-sm text-emerald-800">Citas completadas con nota clinica registrada.</p>
-          </button>
-          <button type="button" onClick={() => handleSummaryFilter('pending')} className={`rounded-2xl border p-4 text-left transition ${activeSummaryFilter === 'pending' ? 'border-indigo-400 bg-indigo-100 ring-2 ring-indigo-200' : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100/70'}`}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-700">Agenda activa</p>
-            <p className="mt-2 text-3xl font-black text-indigo-900">{legacyCalendarUnknown ? '—' : clinicalSummary.upcomingPending}</p>
-            <p className="mt-1 text-sm text-indigo-800">Citas pendientes de hoy en adelante.</p>
-          </button>
-        </section>
-      )}
-
-      {episodeCalendar && !booking && <p className="text-sm text-slate-600">
-        Citas del periodo visible en el calendario. Cambia de semana o mes para consultar otras fechas.
-      </p>}
-      {firstAppointmentsUnknown && <p role={firstAppointmentsError ? 'alert' : 'status'} className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
-        {firstAppointmentsError ? 'No pudimos confirmar todas las citas de atención. ' + firstAppointmentsError : 'Consultando citas de atención…'}
-      </p>}
-      {legacyCalendarUnknown && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-        <p role={legacyCalendarError ? 'alert' : 'status'}>{legacyCalendarError || 'Consultando las citas de Agenda…'}</p>
-        {legacyCalendarError && <button type="button" className="font-semibold text-indigo-700" onClick={onRetryLegacyCalendar}>Reintentar Agenda</button>}
-      </div>}
-      {calendar}
-      {isPsychologist && !legacyCalendarUnknown && (
-        <section className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h3 className="text-lg font-bold text-gray-800">Acciones rapidas</h3>
-              <p className="mt-1 text-sm text-gray-500">Abre formularios en modales para mantener la agenda limpia mientras trabajas.</p>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              {onOpenCareDirectory && <button type="button" onClick={onOpenCareDirectory} className="inline-flex items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
-                Agendar desde una atención
-              </button>}
-              <button type="button" onClick={openNewAppointmentModal} className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-700">
-                <CalendarPlus size={16} className="mr-2" /> Nueva cita
-              </button>
-              <button type="button" onClick={openWaitlistModal} className="inline-flex items-center justify-center rounded-xl border border-violet-300 bg-violet-50 px-4 py-3 text-sm font-medium text-violet-800 transition hover:bg-violet-100">
-                <Users size={16} className="mr-2" /> Lista de espera
-              </button>
-              <button type="button" onClick={() => setIsAvailabilityModalOpen(true)} className="inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
-                <Save size={16} className="mr-2" /> Disponibilidad semanal
-              </button>
-              <button type="button" onClick={openExceptionsModal} className="inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
-                <Calendar size={16} className="mr-2" /> Excepciones por fecha
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <div className="grid grid-cols-1 gap-6">
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 md:p-5">
-          <div className="flex items-center justify-between mb-4"><h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 text-indigo-500" size={20} /> Citas registradas</h3><span className="text-xs uppercase tracking-wider text-gray-400 font-semibold">{filteredAppointments.length} {firstAppointmentsUnknown || legacyCalendarUnknown ? (filteredAppointments.length === 1 ? 'confirmado' : 'confirmados') : (filteredAppointments.length === 1 ? 'resultado' : 'resultados')}</span></div>
+          {consolidated && filteredAppointments.some(row => row.source === 'episode') && <div className="agenda-appointment-columns" aria-hidden="true">
+            <span>{isPsychologist ? 'Paciente y consulta' : 'Profesional y consulta'}</span><span>Horario</span><span>Estado</span><span>Acciones</span>
+          </div>}
           <div className="space-y-3">
-            {filteredAppointments.map((appointment) => {
+            {visibleAppointments.map((appointment) => {
+              if (consolidated && appointment.source === 'episode') return <AgendaAppointmentRow key={'episode:' + appointment.id}
+                appointment={appointment} professional={isPsychologist} onOpen={onOpenFirstAppointment && (() => onOpenFirstAppointment(appointment, calendarContext))}
+                onChange={onEpisodeAppointmentChange} disabled={firstAppointmentsUnknown} />;
               if (appointment.source === 'episode') return (
-                <article key={'episode:' + appointment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
+                <article key={'episode:' + appointment.id} className="flex flex-wrap items-center justify-between gap-3 care-card care-agenda-row rounded-xl border p-4">
                   <div className="space-y-1">
                     <h4 className="font-bold text-slate-900">{appointment.title || 'Primera cita'}
                       {isPsychologist && appointment.patientName && ' · ' + appointment.patientName}
                       {!isPsychologist && appointment.professionalName && ' · ' + appointment.professionalName}</h4>
-                    <p className="text-sm text-slate-700">{appointment.fecha} · {appointment.hora24} · 60 minutos · {appointment.statusLabel}{appointment.episodeAppointment && ' · Hora de Los Ángeles'}</p>
+                    <p className="text-sm text-slate-700">{appointment.fecha} · {appointment.hora24} · 60 minutos · {appointment.statusLabel}{appointment.episodeAppointment?.timeZone && ' · ' + appointmentZoneLabel(appointment.episodeAppointment.timeZone)}</p>
+                    {!isPsychologist && appointment.episodeAppointment && appointmentLocalTime(appointment.episodeAppointment) && <p className="text-xs care-muted">{appointmentLocalTime(appointment.episodeAppointment)}</p>}
                     {appointment.episodeAppointment?.needsResolution && <p className="text-sm font-medium text-amber-800">Cita pendiente de resolución.</p>}
                   </div>
                   {appointment.agreementId
@@ -1483,7 +1486,224 @@ export default function AppointmentsScreen({
               </div>
             )}
           </div>
+          {consolidated && filteredAppointments.length > 0 && <nav className="agenda-pagination" aria-label="Paginación de citas">
+            <span role="status">{firstRow + 1}–{firstRow + visibleAppointments.length} de {filteredAppointments.length} citas</span>
+            {pageCount > 1 && <div>
+              <button type="button" className="care-button" aria-label="Página anterior" disabled={page === 0}
+                onClick={() => { setFocusedAppointment(null); setListOffset((page - 1) * pageSize); }}><ChevronLeft size={18} aria-hidden="true" /></button>
+              <span aria-current="page">Página {page + 1} de {pageCount}</span>
+              <button type="button" className="care-button" aria-label="Página siguiente" disabled={page + 1 === pageCount}
+                onClick={() => { setFocusedAppointment(null); setListOffset((page + 1) * pageSize); }}><ChevronRight size={18} aria-hidden="true" /></button>
+            </div>}
+          </nav>}
         </div>
+  );
+
+  return (
+    <div ref={agendaScreen} className="care-surface agenda-screen space-y-4">
+      {waitlistSuccessMessage && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p>{waitlistSuccessMessage}</p>
+            <button
+              type="button"
+              onClick={() => setWaitlistSuccessMessage('')}
+              className="text-sm font-semibold text-emerald-700 transition hover:text-emerald-900"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="care-card agenda-header">
+        <div>
+          <h2 className="text-xl md:text-2xl font-bold text-gray-800">{isPsychologist ? consolidated ? 'Agenda' : 'Agenda de Citas' : 'Mis Citas'}</h2>
+          <p className="text-sm md:text-base text-gray-500">{isPsychologist ? 'Organiza tus citas y tu disponibilidad.' : 'Consulta tus próximas citas y tu historial.'}</p>
+        </div>
+        {agendaSettings && <div className="flex flex-wrap items-start gap-2">
+          <AgendaConfiguration layout={layout} onLayout={setLayout} revision={episodeCalendar?.revision}
+            onChange={onEpisodeAppointmentChange} onReviewConflict={reviewConflict} initiallyOpen={viewContext?.openConfiguration}
+            trigger={configurationTrigger} availabilityUnknown={legacyCalendarUnknown}
+            onAvailability={() => setIsAvailabilityModalOpen(true)} onExceptions={openExceptionsModal} />
+          <AgendaBooking options={agendaSettings.options} incomplete={agendaSettings.incomplete}
+            selectedDate={selectedDate} onChange={onEpisodeAppointmentChange} />
+        </div>}
+      </div>
+      {consolidated ? <>
+        <section className="agenda-indicators" aria-label="Indicadores del período visible">
+          {agendaIndicators.map(([value, label, Icon, tone]) => {
+            const active = statusFilters.includes(value);
+            return <button key={value} type="button" className="care-indicator agenda-indicator" data-tone={tone}
+              data-selected={active} aria-pressed={active} onClick={() => toggleStatus(value)}>
+              <span className="agenda-indicator-icon">{React.createElement(Icon, { size: 19, "aria-hidden": true })}</span>
+              <span>{label}</span><strong>{counts ? counts[value] ?? 0 : '—'}</strong>
+              {active && <Check className="agenda-indicator-check" size={16} aria-hidden="true" />}
+            </button>;
+          })}
+        </section>
+        <div className="agenda-filter-summary">
+          {hasActiveFilters && <ul aria-label="Filtros activos" className="care-filter-chips">
+            {selectedDate && <li><button type="button" className="care-filter-chip" aria-label="Quitar filtro de fecha" onClick={() => handleSelectDate('')}>
+              {agendaDate(selectedDate)} <X size={14} aria-hidden="true" /></button></li>}
+            {agendaStatusOptions.filter(([value]) => statusFilters.includes(value)).map(([value, label]) =>
+              <li key={value}><button type="button" className="care-filter-chip" aria-label={'Quitar filtro ' + label}
+                onClick={() => toggleStatus(value)}>{label} <X size={14} aria-hidden="true" /></button></li>)}
+            {sessionCoverageFilter !== 'todos' && <li><button type="button" className="care-filter-chip" aria-label="Quitar filtro de documentación anterior"
+              onClick={() => changePreviousDocumentation('todos')}>{sessionCoverageFilter === 'missing' ? 'Citas anteriores sin nota' : 'Citas anteriores con nota'} <X size={14} aria-hidden="true" /></button></li>}
+            {statusFilter === 'pendiente' && <li><button type="button" className="care-filter-chip" aria-label="Quitar filtro de pendientes anteriores"
+              onClick={() => { setStatusFilter('todos'); setListOffset(0); }}>Pendientes anteriores <X size={14} aria-hidden="true" /></button></li>}
+          </ul>}
+          <div className="agenda-filter-actions">
+            <details className="agenda-appointment-menu" onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }}>
+              <summary className="care-button care-button--quiet">Más estados <ChevronDown size={15} aria-hidden="true" /></summary>
+              <fieldset className="agenda-appointment-menu__panel agenda-other-statuses">
+                <legend className="sr-only">Otros estados de cita</legend>
+                {agendaStatusOptions.filter(([value]) => value !== 'todos' && !agendaIndicators.some(([indicator]) => indicator === value))
+                  .map(([value, label]) => <label key={value}><input type="checkbox" checked={statusFilters.includes(value)}
+                    onChange={() => toggleStatus(value)} /> {label}</label>)}
+              </fieldset>
+            </details>
+            {hasActiveFilters && <button type="button" onClick={handleClearFilters} className="care-button care-button--quiet">Limpiar filtros</button>}
+          </div>
+        </div>
+      </> : <div className="care-toolbar agenda-filters">
+        {episodeCalendar ? <TemporalDatePicker label="Ir a una fecha" value={selectedDate} onChange={handleSelectDate} />
+          : <input aria-label="Ir a una fecha" type="date" value={selectedDate} onChange={(event) => handleSelectDate(event.target.value)} className="care-control" />}
+        <button type="button" onClick={() => handleSelectDate('')} className="care-button">{isPsychologist ? 'Ver todas' : 'Quitar fecha'}</button>
+        <TemporalSelect label="Estado de cita" value={statusFilter} onChange={changeOperationalFilter} options={[
+          ['todos', 'Todos los estados'], ['pendiente', 'Pendientes y por cerrar'], ['completada', 'Completadas'],
+          ['no asistio', 'Inasistencias'], ['cancelada', 'Canceladas'],
+        ]} />
+        {isPsychologist && <TemporalSelect label="Documentación de citas anteriores" value={sessionCoverageFilter}
+          onChange={changePreviousDocumentation} options={[
+            ['todos', 'Toda la documentación anterior'], ['missing', 'Completadas sin nota'], ['registered', 'Completadas con nota'],
+          ]} />}
+        {hasActiveFilters && <button type="button" onClick={handleClearFilters} className="care-button">Limpiar filtros</button>}
+      </div>}
+
+      {episodeCalendar && !booking && <p className="text-sm text-slate-600">
+        El calendario muestra el período visible. Cada cita figura en su fecha y zona originales.
+      </p>}
+      {firstAppointmentsUnknown && <p role={firstAppointmentsError ? 'alert' : 'status'} className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
+        {firstAppointmentsError ? 'No pudimos confirmar todas las citas de atención. ' + firstAppointmentsError : 'Consultando citas de atención…'}
+      </p>}
+      {legacyCalendarUnknown && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <p role={legacyCalendarError ? 'alert' : 'status'}>{legacyCalendarError || 'Consultando las citas de Agenda…'}</p>
+        {legacyCalendarError && <button type="button" className="font-semibold text-indigo-700" onClick={onRetryLegacyCalendar}>Reintentar Agenda</button>}
+      </div>}
+      <div className="agenda-composition" data-layout={layout}>
+        {calendar}
+        {appointmentList}
+      </div>
+
+      {!consolidated && !isPsychologist && (
+        <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedDate('');
+              setPatientTimelineFilter((current) => (current === 'proximas' ? 'todos' : 'proximas'));
+            }}
+            className={`rounded-2xl border p-4 text-left transition ${patientTimelineFilter === 'proximas' ? 'border-indigo-400 bg-indigo-100 ring-2 ring-indigo-200' : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100/70'}`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-700">Proximas</p>
+            <p className="mt-2 text-3xl font-black text-indigo-900">{firstAppointmentsUnknown || legacyCalendarUnknown ? '—' : patientTimelineSummary.upcoming}</p>
+            <p className="mt-1 text-sm text-indigo-800">Citas futuras del período.</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedDate('');
+              setPatientTimelineFilter((current) => (current === 'historial' ? 'todos' : 'historial'));
+            }}
+            className={`rounded-2xl border p-4 text-left transition ${patientTimelineFilter === 'historial' ? 'border-slate-400 bg-slate-100 ring-2 ring-slate-200' : 'border-slate-200 bg-slate-50 hover:bg-slate-100/70'}`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-700">Historial</p>
+            <p className="mt-2 text-3xl font-black text-slate-900">{firstAppointmentsUnknown || legacyCalendarUnknown ? '—' : patientTimelineSummary.history}</p>
+            <p className="mt-1 text-sm text-slate-700">Citas transcurridas o cerradas del período.</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedDate('');
+              setPatientTimelineFilter((current) => (current === 'cambios' ? 'todos' : 'cambios'));
+            }}
+            className={`rounded-2xl border p-4 text-left transition ${patientTimelineFilter === 'cambios' ? 'border-amber-400 bg-amber-100 ring-2 ring-amber-200' : 'border-amber-200 bg-amber-50 hover:bg-amber-100/70'}`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-700">Cambios</p>
+            <p className="mt-2 text-3xl font-black text-amber-900">{firstAppointmentsUnknown || legacyCalendarUnknown ? '—' : patientTimelineSummary.changed}</p>
+            <p className="mt-1 text-sm text-amber-800">Cancelaciones e inasistencias del período.</p>
+          </button>
+        </section>
+      )}
+
+      {isPsychologist && (!consolidated || !legacyCalendarUnknown || appointments.length > 0) && <details className="agenda-previous-access" open={consolidated ? undefined : true}>
+        <summary>Herramientas de agenda anterior</summary>
+        <div className="space-y-3 pt-3">
+        {consolidated && appointments.some(appointment => appointment.estado === 'completada') && <TemporalSelect
+          label="Documentación de citas anteriores" value={sessionCoverageFilter} onChange={changePreviousDocumentation}
+          options={[[ 'todos', 'Toda la documentación anterior' ], [ 'missing', 'Completadas sin nota' ], [ 'registered', 'Completadas con nota' ]]} />}
+      {isPsychologist && (!consolidated || appointments.length > 0) && (
+        <details className="care-card">
+          <summary className="font-semibold">Indicadores de la agenda anterior</summary>
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <button type="button" onClick={() => handleSummaryFilter('missing')} className={`rounded-2xl border p-4 text-left transition ${activeSummaryFilter === 'missing' ? 'border-sky-400 bg-sky-100 ring-2 ring-sky-200' : 'border-sky-200 bg-sky-50 hover:bg-sky-100/70'}`}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-sky-700">Pendiente clínico anterior</p>
+            <p className="mt-2 text-3xl font-black text-sky-900">{legacyCalendarUnknown ? '—' : clinicalSummary.completedWithoutSession}</p>
+            <p className="mt-1 text-sm text-sky-800">Citas completadas sin nota clinica registrada.</p>
+          </button>
+          <button type="button" onClick={() => handleSummaryFilter('registered')} className={`rounded-2xl border p-4 text-left transition ${activeSummaryFilter === 'registered' ? 'border-emerald-400 bg-emerald-100 ring-2 ring-emerald-200' : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100/70'}`}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700">Cierre clínico anterior</p>
+            <p className="mt-2 text-3xl font-black text-emerald-900">{legacyCalendarUnknown ? '—' : clinicalSummary.completedWithSession}</p>
+            <p className="mt-1 text-sm text-emerald-800">Citas completadas con nota clinica registrada.</p>
+          </button>
+          <button type="button" onClick={() => handleSummaryFilter('pending')} className={`rounded-2xl border p-4 text-left transition ${activeSummaryFilter === 'pending' ? 'border-indigo-400 bg-indigo-100 ring-2 ring-indigo-200' : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100/70'}`}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-700">Agenda anterior activa</p>
+            <p className="mt-2 text-3xl font-black text-indigo-900">{legacyCalendarUnknown ? '—' : clinicalSummary.upcomingPending}</p>
+            <p className="mt-1 text-sm text-indigo-800">Citas pendientes de hoy en adelante.</p>
+          </button>
+          </div>
+        </details>
+      )}
+
+      {isPsychologist && !legacyCalendarUnknown && (
+        <section className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-gray-800">{consolidated ? 'Operaciones anteriores' : 'Disponibilidad y agenda anterior'}</h3>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              {!agendaSettings && onOpenCareDirectory && <button type="button" onClick={onOpenCareDirectory} className="inline-flex items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-800 hover:bg-indigo-100">
+                Agendar desde una atención
+              </button>}
+              <button type="button" onClick={openNewAppointmentModal} className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-700">
+                <CalendarPlus size={16} className="mr-2" /> {agendaSettings ? 'Nueva cita de agenda anterior' : 'Nueva cita'}
+              </button>
+              <button type="button" onClick={openWaitlistModal} className="inline-flex items-center justify-center rounded-xl border border-violet-300 bg-violet-50 px-4 py-3 text-sm font-medium text-violet-800 transition hover:bg-violet-100">
+                <Users size={16} className="mr-2" /> Lista de espera
+              </button>
+              {!agendaSettings && <button type="button" onClick={() => setIsAvailabilityModalOpen(true)} className="inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
+                <Save size={16} className="mr-2" /> Disponibilidad semanal
+              </button>}
+              {!consolidated && <button type="button" onClick={openExceptionsModal} className="inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
+                <Calendar size={16} className="mr-2" /> Excepciones por fecha
+              </button>}
+            </div>
+          </div>
+        </section>
+      )}
+
+        </div>
+      </details>}
+
+      <div className="grid grid-cols-1 gap-6">
+
 
         {showInlineManagementPanels && isPsychologist && <div className="space-y-6">
           <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 md:p-5">
@@ -1873,6 +2093,7 @@ export default function AppointmentsScreen({
           title="Disponibilidad semanal"
           description="Agrega uno o varios bloques por dia para cubrir manana, tarde o turnos partidos."
           onClose={closeAvailabilityModal}
+          returnFocus={consolidated ? configurationTrigger : undefined}
         >
           {availabilityActionError && (
             <InlineNotice
@@ -1921,6 +2142,7 @@ export default function AppointmentsScreen({
           title="Excepciones por fecha"
           description="Bloquea un dia completo, crea horarios especiales o marca vacaciones de varios dias."
           onClose={closeExceptionsModal}
+          returnFocus={consolidated ? configurationTrigger : undefined}
         >
           {availabilityExceptionActionError && (
             <InlineNotice
