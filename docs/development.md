@@ -295,7 +295,7 @@ El artifact del navegador del intento 1 del run 48709946629 registró `ADM26` co
 
 En el HEAD de referencia, Chromium midió 171 píxeles visibles para 362 píxeles de calendario dentro de Agendar cita. El selector calculaba el máximo vertical con el espacio que quedaba encima o debajo del control en el diálogo. El calendario integrado permite desplazar el diálogo completo y deja sus semanas visibles juntas. [Recorte reproducido](evidence/agenda-inicio-ux/calendario-base-recortado.png)
 
-En CARE04, la verificación lee el cuerpo de la respuesta de retiros al capturarla y después comprueba la pantalla de historial. Conserva las aserciones del estado HTTP y la tupla de asignación, episodio y consentimiento.
+En CARE04, al confirmar el retiro de la entrevista la ficha descarta el detalle anterior y actualiza el contexto de atención. La verificación lee la respuesta de retiros al capturarla y comprueba que se conserva el historial, la tupla de asignación, episodio y consentimiento y la ausencia de una nueva consulta al detalle revocado.
 
 - [Semana amplia](evidence/agenda-inicio-ux/agenda-profesional.png) · [Mes amplio](evidence/agenda-inicio-ux/agenda-amplia-mensual.png) · [Panel lateral](evidence/agenda-inicio-ux/agenda-lateral-semanal.png) · [Composición vertical](evidence/agenda-inicio-ux/agenda-profesional-vertical.png)
 - [Filtros múltiples](evidence/agenda-inicio-ux/agenda-filtros.png) · [Listado paginado](evidence/agenda-inicio-ux/agenda-paginacion.png) · [Configurar agenda](evidence/agenda-inicio-ux/agenda-configuracion.png)

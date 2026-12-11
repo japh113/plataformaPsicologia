@@ -124,6 +124,13 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
       setConfirmation(null);
       if (contextual && operation === 'activate') setOpenBooking(true);
       if (operation === 'note' || operation === 'withdraw' || operation === 'revoke-admission') setNote('');
+      if (contextual && operation === 'revoke-admission') {
+        setRead(null);
+        setDocumentAppointment(null);
+        onUnavailable?.();
+        await onRefresh?.(operation);
+        return true;
+      }
       await load(current);
       if (current === generation.current) await onRefresh?.(operation);
       return true;

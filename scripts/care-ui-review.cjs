@@ -792,6 +792,17 @@ async function main() {
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await button(patient, 'Retirar consentimiento de entrevista').click();
     const revoke = patient.getByRole('dialog', { name: 'Retirar consentimiento de entrevista' });
+    const consultationPath = '/api/admissions/consultations/' + directedInterview.id;
+    let revoked = false;
+    const readsAfterRevocation = [];
+    const recordRevocation = response => {
+      if (new URL(response.url()).pathname === consultationPath + '/revoke-admission' && response.ok()) revoked = true;
+    };
+    const recordRevokedReads = request => {
+      if (revoked && request.method() === 'GET' && new URL(request.url()).pathname === consultationPath) readsAfterRevocation.push(request.method());
+    };
+    patient.on('response', recordRevocation);
+    patient.on('request', recordRevokedReads);
     const withdrawalReferences = patient.waitForResponse(response =>
       response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/admissions/consultations/withdrawals')
       .then(async response => ({ status: response.status(), body: await response.json() }));
@@ -802,6 +813,10 @@ async function main() {
       && reference.episodeId === directedInterview.episodeId && reference.consentId === consentId));
     await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
+    patient.off('response', recordRevocation);
+    patient.off('request', recordRevokedReads);
+    assert.equal(revoked, true);
+    assert.deepEqual(readsAfterRevocation, []);
     await screenshot('14-historial-paciente', patient);
   });
   await scenario('CARE05', async () => {
