@@ -286,9 +286,11 @@ BEGIN
   IF previous<>zone THEN
     -- Send only references internally. The ordinary episode boundary filters
     -- the list before the service returns details to the professional.
-    SELECT jsonb_agg(jsonb_build_object('id',candidate.assignment_id,'appointmentId',candidate.slot_id))
+    SELECT jsonb_agg(jsonb_build_object('id',candidate.assignment_id,'appointmentId',candidate.slot_id,'reason',candidate.reason))
     INTO conflicts FROM (
-      SELECT a.id AS assignment_id,s.id AS slot_id
+      SELECT a.id AS assignment_id,s.id AS slot_id,
+        CASE WHEN public.consultation_instant_covered(actor,s.starts_at,zone)
+          THEN 'daily-limit' ELSE 'coverage' END AS reason
       FROM public.consultation_appointments s JOIN public.admission_assignments a USING(episode_id)
       WHERE s.professional_id=actor AND s.status='pending' AND s.starts_at+interval '60 minutes'>stamp
         AND (NOT public.consultation_instant_covered(actor,s.starts_at,zone) OR EXISTS (
@@ -298,7 +300,7 @@ BEGIN
             AND (other.starts_at AT TIME ZONE zone)::date=(s.starts_at AT TIME ZONE zone)::date))
       ORDER BY s.starts_at,s.id LIMIT 26
     ) candidate;
-    IF conflicts IS NOT NULL THEN RETURN jsonb_build_object('blocked',true,'references',conflicts); END IF;
+    IF conflicts IS NOT NULL THEN RETURN jsonb_build_object('blocked',true,'references',conflicts,'currentTimeZone',previous); END IF;
     INSERT INTO public.consultation_agenda_zones VALUES(actor,zone)
       ON CONFLICT(professional_id) DO UPDATE SET time_zone=excluded.time_zone;
     INSERT INTO public.consultation_agenda_zone_events VALUES(actor,command_id,previous,zone,stamp);
@@ -629,7 +631,7 @@ BEGIN
           SELECT event,revision,previous_date AS "previousDate",to_char(previous_time,'HH24:MI') AS "previousTime",
             previous_zone AS "previousTimeZone",previous_start AS "previousStartsAt",previous_status AS "previousStatus",
             new_date AS "date",to_char(new_time,'HH24:MI') AS "time",new_zone AS "timeZone",
-            new_start AS "startsAt",new_status AS "status",changed_at AS "changedAt"
+            new_start AS "startsAt",new_status AS "status",changed_at AS "changedAt",actor_id=actor AS "byYou"
           FROM public.consultation_agenda_events WHERE appointment_id=slot.id ORDER BY revision DESC LIMIT 25
         ) event_row;
       ELSE
@@ -673,7 +675,7 @@ BEGIN
       SELECT btrim(u.first_name||' '||coalesce(u.last_name,'')) INTO patient_label
         FROM public.users u WHERE u.id=a.account_id AND u.patient_id=a.patient_id;
       result:=jsonb_build_object('id',a.id,'episodeId',e.id::text,'professionalName',a.professional_name,
-        'status',e.status,'admissionVersion',a.version,
+        'status',e.status,'admissionVersion',a.version,'agreementId',a.agreement_id,
         'appointments',public.consultation_calendar_window(e.id,actor_is_patient,true,stamp,p))
         || CASE WHEN NOT actor_is_patient THEN jsonb_build_object('patientName',patient_label,
       'agendaTimeZone',public.consultation_professional_zone(a.psychologist_id)) ELSE '{}'::jsonb END;
@@ -783,7 +785,7 @@ BEGIN
     || CASE WHEN NOT actor_is_patient AND e.status='prepared' THEN jsonb_build_object(
       'canActivate',NOT public.admission_current_individual_episode(e.participant_one_id,e.psychologist_user_id))
       ELSE '{}'::jsonb END
-    || CASE WHEN live THEN jsonb_build_object('workspace',workspace) ELSE '{}'::jsonb END
+    || CASE WHEN live THEN jsonb_build_object('workspace',workspace,'agreementId',a.agreement_id) ELSE '{}'::jsonb END
     || CASE WHEN live AND p->'includeActivity'='true'::jsonb THEN jsonb_build_object(
       'episodeStartedAt',e.started_at,'episodeModality',e.modality,
       'upcoming',public.consultation_history_page(e.id,actor,actor_is_patient,true,stamp,'{"view":"upcoming","limit":3}'),

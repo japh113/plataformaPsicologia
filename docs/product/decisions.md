@@ -650,6 +650,17 @@ La primera iteración llevaba a secciones dentro de una página y aplicaba la pa
 | G. Inicio y Agenda | Inicio evoluciona como centro de trabajo por audiencia y Agenda como calendario operativo durante cada incremento funcional. La revisión integral y la retirada selectiva se coordinan con 4.5. |
 | H. Entrega | Este bloque cubre zona, disponibilidad, reprogramación, inasistencias y las superficies de Agenda e Inicio pertinentes. El segundo bloque requiere el cierre y evaluación del primero. |
 
+#### Refinamientos de Agenda aprobados para el Draft #96
+
+- **A. Distribución.** Vista amplia **B** predeterminada. Cabecera compacta, acciones e indicadores sobre el calendario de ancho completo, con citas debajo. Espacio de trabajo **A** disponible en la demo como alternativa temporal cuando cabe el calendario con el panel contextual. Ambas usan la misma selección, filtros, calendario, listado y autorización. En pantallas estrechas se presentan en vertical.
+- **B. Indicadores.** Programadas, Completadas y Por resolver priorizan el período visible de la Agenda por atención. Se conserva el filtro de asistencia pendiente, cancelaciones e inasistencias. Los indicadores de agenda anterior tienen su propio acceso.
+- **C. Citas registradas.** Priorizar nombre, horario, estado, Ver ficha y el menú de acciones autorizadas. Conservar los filtros al volver desde la ficha.
+- **D. Zona horaria.** El selector separa la zona vigente, la búsqueda y la nueva selección. Ante un rechazo conserva la configuración actual y permite consultar las citas afectadas que estén autorizadas.
+- **E. Asistencia.** Usar acciones explícitas para marcar o corregir estados. La cronología conserva los cambios sin sustituir el estado vigente.
+- **F. Identificación.** Presentar nombre e iniciales del participante autorizado. La identificación estable para distinguir homónimos y las fotografías siguen en evaluación para 4.5. Las acciones se resuelven por las referencias del episodio y la cita.
+
+En 4.5 se evaluarán las opciones Vista amplia, Espacio de trabajo y Automática como preferencia personal de Agenda. El control temporal de este bloque vive en memoria.
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.

@@ -242,7 +242,8 @@ export function getFirstCalendarAppointments(consultations, assignments) {
       return [{
         id: slot.id ?? 'episode:' + consultation.id,
         assignmentId: consultation.id, episodeId: consultation.episodeId,
-        agreementId: consultation.historicalOnly ? undefined : admission?.agreementId,
+        agreementId: consultation.historicalOnly || consultation.resolutionOnly || consultation.status === 'withdrawn'
+          ? undefined : consultation.agreementId ?? admission?.agreementId,
         professionalName: consultation.professionalName, patientName: consultation.patientName, source: 'episode',
         fecha: slot.date, hora24: slot.time, hora: toDisplayHour(slot.time),
         estado: backendToUiStatusMap[slot.status], statusLabel: firstAppointmentStatus(slot),

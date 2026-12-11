@@ -8,6 +8,9 @@ import { useCareRead } from './useCareRead';
 import { useAgendaWrites } from './useAgendaWrites';
 
 function Reschedule({ appointment, path, submit, disabled, error }) {
+  const start = new Date(appointment.startsAt);
+  const appointmentDay = Number.isFinite(start.getTime())
+    ? agendaToday(start, appointment.bookingTimeZone) : appointment.date;
   const dialog = useRef(null);
   const trigger = useRef(null);
   const id = useId();
@@ -17,7 +20,7 @@ function Reschedule({ appointment, path, submit, disabled, error }) {
   const selected = slots.data?.times?.includes(time);
   return <>
     <button ref={trigger} type="button" className="care-button" disabled={disabled}
-      onClick={() => { setDate(agendaToday(new Date(), appointment.bookingTimeZone)); setTime(''); dialog.current.showModal(); }}>
+      onClick={() => { setDate(appointmentDay); setTime(''); dialog.current.showModal(); }}>
       <CalendarClock size={16} aria-hidden="true" /> Reprogramar
     </button>
     <dialog ref={dialog} aria-labelledby={id} className="care-dialog w-[min(32rem,calc(100%-2rem))] rounded-2xl p-5 shadow-xl backdrop:bg-slate-950/55"
@@ -34,7 +37,7 @@ function Reschedule({ appointment, path, submit, disabled, error }) {
         {slots.loading && <p role="status">Consultando horarios…</p>}
         {slots.error && <p role="alert">{slots.error} <button type="button" className="care-button" onClick={() => void slots.reload()}>Actualizar</button></p>}
         {slots.data && <p className="care-muted">Zona del nuevo horario · {appointmentZoneLabel(slots.data.timeZone)}</p>}
-        {slots.data?.times.length === 0 && <p className="care-empty">No hay turnos disponibles en esta fecha.</p>}
+        {slots.data?.times.length === 0 && <p className="care-empty">No hay otro turno disponible para esta fecha. Revisa la disponibilidad o elige otro día.</p>}
         {Boolean(slots.data?.times.length) && <TemporalSelect label="Nueva hora" value={selected ? time : ''}
           options={['', ...slots.data.times].map(value => [value, value || 'Elige una hora'])} onChange={setTime} />}
         {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
@@ -70,7 +73,8 @@ function AgendaHistory({ path, appointment }) {
             event.date + ' · ' + event.time + ' (' + appointmentZoneLabel(event.timeZone) + ')'
           : firstAppointmentStatus({ status: event.previousStatus }) + ' → ' + firstAppointmentStatus(event)}</p>
         <time dateTime={event.changedAt} className="care-muted text-sm">
-          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: event.timeZone }).format(new Date(event.changedAt))}
+          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: event.timeZone }).format(new Date(event.changedAt))} · {appointmentZoneLabel(event.timeZone)}
+          {event.byYou && ' · Registrado por ti'}
         </time>
       </li>)}</ol>
       <button type="button" className="care-button" onClick={() => dialog.current.close()}>Cerrar</button>
@@ -110,12 +114,12 @@ export function EpisodeAppointmentActions({ appointment, assignmentId, onChange,
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
       {appointment.canComplete && <button type="button" className="care-button"
-        disabled={unready} onClick={() => void submit('complete')}>Completar cita</button>}
+        disabled={unready} onClick={() => void submit('complete')}>{appointment.bookingTimeZone ? 'Marcar como completada' : 'Completar cita'}</button>}
       {appointment.canReschedule && <Reschedule appointment={appointment} path={path} submit={submit} disabled={unready} error={error} />}
       {appointment.canMarkNoShow && <SensitiveAction label="Registrar inasistencia"
         description="La cita quedará en el historial como inasistencia y no contará como sesión realizada."
         disabled={unready} onConfirm={() => void submit('no-show')} />}
-      {appointment.canCorrect && <SensitiveAction label="Corregir asistencia"
+      {appointment.canCorrect && <SensitiveAction label={appointment.status === 'no_show' ? 'Corregir a completada' : 'Corregir a no asistida'}
         description={'La cita quedará como ' + (appointment.status === 'no_show' ? 'completada' : 'inasistencia') + '. Se conservará el cambio en su historial.'}
         disabled={unready} onConfirm={() => void submit('correct-attendance', { status: appointment.status === 'no_show' ? 'completed' : 'no_show' })} />}
       {appointment.canCancel && <SensitiveAction

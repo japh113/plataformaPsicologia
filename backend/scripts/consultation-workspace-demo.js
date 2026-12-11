@@ -60,7 +60,10 @@ export async function seedConsultationWorkspace(client, { professional, patient,
       slot = await run(professional, 'book', { date: first, time: longHistory ? '10:00' : '15:00' });
     }
     await run(professional, 'complete', { appointmentId: slot.appointmentId });
-    if (!longHistory) return;
+    if (!longHistory) {
+      if (agenda) await run(professional, 'book', { date: next, time: '15:00' });
+      return;
+    }
 
     let sessions;
     await client.query('BEGIN');
@@ -73,7 +76,7 @@ export async function seedConsultationWorkspace(client, { professional, patient,
         FROM generate_series(3,112) n RETURNING id,scheduled_date::text`, [episodeId, patient, professional, day]);
       sessions = appointments.sort((a,b) => b.scheduled_date.localeCompare(a.scheduled_date));
       await client.query(`UPDATE public.consultation_appointments SET status='completed',completed_by=professional_id,completed_at=clock_timestamp()
-        WHERE episode_id=$1 AND kind='follow_up'`, [episodeId]);
+        WHERE episode_id=$1 AND id=ANY($2::uuid[])`, [episodeId, sessions.map(session => session.id)]);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');

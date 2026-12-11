@@ -223,7 +223,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   };
 
   const bookingBusy = busy || agendaWrites?.attempts.some(attempt => attempt.key === bookingKey);
-  const bookingPanel = (professional
+  const bookingPanel = (detail && professional
         ? contextual ? <FirstBooking assignmentId={assignmentId} agendaTimeZone={detail.agendaTimeZone} date={date} time={time} setDate={setDate} setTime={setTime} busy={bookingBusy} overview={overview} followUp={followUp} windowed={detail?.windowed}
           onBook={payload => submit('book', payload)} error={error}
           autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
@@ -239,7 +239,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
           </div>
           <button className={button} disabled={busy || !date || !time}>{contextual ? 'Reservar primera cita' : 'Reservar cita de 60 minutos'}</button>
         </form>
-        : !contextual && <p>Todavía no hay una cita reservada.</p>);
+        : detail && !contextual && <p>Todavía no hay una cita reservada.</p>);
 
   const noteForm = <form className="space-y-3" autoComplete="off" onSubmit={event => {
     event.preventDefault();

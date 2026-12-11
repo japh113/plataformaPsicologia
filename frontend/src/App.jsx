@@ -165,6 +165,7 @@ export default function App({onRestrictedSession}) {
   const [savingAvailabilityException, setSavingAvailabilityException] = useState(false);
   const [availabilityExceptionActionError, setAvailabilityExceptionActionError] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
+  const calendarNavigation = useRef(null);
   const [calendarCare, setCalendarCare] = useState(null);
   const [notesOrigin, setNotesOrigin] = useState(null);
   const [invitationSession, setInvitationSession] = useState(0);
@@ -1778,6 +1779,7 @@ export default function App({onRestrictedSession}) {
   const calendarSelection = calendarCare?.scope === appointmentScope ? calendarCare : null;
   const episodeCalendar = careOverview.consultations.windowed ? {
     scope: careOverview.calendarScope, revision: careOverview.calendarRevision, assignments: careOverview.admissions.data,
+    consolidated: careOverview.consultations.agenda === true,
   } : null;
   const firstAppointments = unifiedScope && firstConsultationEnabled
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
@@ -1798,17 +1800,39 @@ export default function App({onRestrictedSession}) {
     return careOverview.refreshAppointments(true);
   };
   const navigateFromMenu = view => {
+    calendarNavigation.current?.abort();
     requestNavigation.clearDestination();
     setCalendarCare(null);
     if (view === 'appointments' && firstAppointments !== null && !episodeCalendar) void careOverview.refreshAppointments();
     setVistaActiva(view);
   };
-  const openCareFromCalendar = (appointment, context) => {
-    if (!appointment.agreementId || !careOverview.admissions.data?.some(item => item.id === appointment.assignmentId
-      && item.episodeId === appointment.episodeId && item.agreementId === appointment.agreementId)) return;
-    setAppointmentsViewContext({ ...context, nonce: Date.now() });
-    setCalendarCare({ agreementId: appointment.agreementId, episodeId: appointment.episodeId, scope: appointmentScope });
-    setVistaActiva(isPsychologist ? 'my-patients' : 'my-care');
+  const openCareFromCalendar = async (appointment, context) => {
+    if (appointment.historicalOnly || !appointment.agreementId) return;
+    const controller = new AbortController();
+    const epoch = sessionEpoch.current;
+    calendarNavigation.current?.abort();
+    calendarNavigation.current = controller;
+    try {
+      const { data } = await apiRequest('/admissions/consultations/' + appointment.assignmentId, { signal: controller.signal });
+      if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+      const confirmedAgreement = data.agreementId ?? careOverview.admissions.data?.find(item =>
+        item.id === data.id && item.episodeId === data.episodeId && item.version === data.admissionVersion)?.agreementId;
+      if (data.status !== 'active' || data.id !== appointment.assignmentId || data.episodeId !== appointment.episodeId ||
+        confirmedAgreement !== appointment.agreementId) {
+        showErrorFeedback('Esta ficha de atención ya no está disponible desde Agenda.');
+        refreshEpisodeAppointments();
+        return;
+      }
+      setAppointmentsViewContext({ ...context, nonce: Date.now() });
+      setCalendarCare({ agreementId: confirmedAgreement, episodeId: data.episodeId, scope: appointmentScope });
+      setVistaActiva(isPsychologist ? 'my-patients' : 'my-care');
+    } catch (failure) {
+      if (controller.signal.aborted || epoch !== sessionEpoch.current || failure.status === 401) return;
+      showErrorFeedback([403, 404].includes(failure.status)
+        ? 'Esta ficha de atención ya no está disponible desde Agenda.'
+        : 'No pudimos verificar la ficha de atención. Puedes volver a intentarlo.');
+      if ([403, 404].includes(failure.status)) refreshEpisodeAppointments();
+    }
   };
   const backToCalendar = () => navigateFromMenu('appointments');
   const openFromDirectory = patient => abrirNotas(patient, { origin: { scope: appointmentScope } });

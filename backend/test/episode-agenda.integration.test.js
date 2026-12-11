@@ -957,6 +957,27 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       }
       const firstPast = await past(e,1,'first');
       await expectOk(e.psy,e,'complete',{ appointmentId:firstPast });
+      const sameDay = date(205);
+      const initialSlot = (await okBook(e,sameDay,'10:00')).appointmentId;
+      const otherSlot = (await okBook(another,sameDay,'11:00')).appointmentId;
+      const available = await http(e.psy,base+e.id+'/slots?'+new URLSearchParams({ date:sameDay,appointmentId:initialSlot }));
+      assert.ok(available.body.data.times.includes('12:00'));
+      assert.ok(!available.body.data.times.includes('10:00'));
+      assert.ok(!available.body.data.times.includes('11:00'));
+      const initialReservation = await slot(e,initialSlot);
+      assert.equal((await move(initialSlot,sameDay)).status,409);
+      assert.deepEqual(await slot(e,initialSlot),initialReservation);
+      const sameDayResult = await move(initialSlot,sameDay,{ time:'12:00' });
+      assert.equal(sameDayResult.status,200,JSON.stringify(sameDayResult.body));
+      assert.equal(sameDayResult.body.data.appointmentId,initialSlot);
+      assert.equal(sameDayResult.body.data.scheduleRevision,1);
+      const personalWindow = await http(e.pac,base+'calendar?'+new URLSearchParams({from:sameDay,through:sameDay}));
+      const ownEpisode = personalWindow.body.data.find(row=>row.id===e.id);
+      assert.equal(ownEpisode.agreementId,(await ownStatus(e.psy,e)).agreementId);
+      assert.deepEqual(ownEpisode.appointments.map(item=>[item.id,item.time]),[[initialSlot,'12:00']]);
+      assert.doesNotMatch(JSON.stringify(personalWindow.body),new RegExp(otherSlot));
+      await expectOk(another.pac,another,'cancel',{ appointmentId:otherSlot });
+      await expectOk(e.pac,e,'cancel',{ appointmentId:initialSlot });
       const absent = await past(e,2,'follow_up');
       const attendance = { operationId:randomUUID(),appointmentId:absent,expectedRevision:0 };
       assert.equal((await consult(e.pac,e,'no-show',attendance)).status,404);
@@ -982,7 +1003,8 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal((await consult(e.psy,e,'no-show',{ ...attendance,appointmentId,operationId:randomUUID() })).status,409);
       const blocked = await setZone('UTC');
       assert.equal(blocked.status,409);
-      assert.ok(blocked.body.data.conflicts.some(item=>item.id===appointmentId));
+      assert.equal(blocked.body.data.currentTimeZone,originalZone);
+      assert.ok(blocked.body.data.conflicts.some(item=>item.id===appointmentId && item.reason==='coverage'));
       assert.equal((await http(e.psy,zonePath)).body.data.timeZone,originalZone);
       assert.deepEqual(await slot(e,appointmentId),original);
 
@@ -1015,6 +1037,7 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal((await move(appointmentId,date(152),{ operationId })).status,409);
       const record = await http(e.psy,base+e.id+'/agenda-history?appointmentId='+appointmentId);
       assert.deepEqual(record.body.data.events.map(item=>[item.previousDate,item.date]),[[date(150),date(151)]]);
+      assert.equal(record.body.data.events[0].byYou,true);
       assert.deepEqual((await client.query('SELECT actor_id FROM consultation_agenda_events WHERE appointment_id=$1',[appointmentId])).rows,
         [{ actor_id:e.psy }]);
 
@@ -1078,6 +1101,16 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       const current = await slot(e,phoenix.body.data.appointmentId);
       assert.equal(current.schedule_timezone,'America/Phoenix');
       assert.equal(current.starts_at.toISOString(),date(179)+'T18:00:00.000Z');
+
+      const entries = Array.from({ length:7 },(_,weekday)=>({ weekday,
+        blocks:[{ startTime:'08:00',endTime:'23:00' }],
+      }));
+      assert.equal((await http(e.psy,'/availability/me',{ entries },'PUT')).status,200);
+      const retry = await setZone('UTC',{ expectedTimeZone:'America/Phoenix' });
+      assert.equal(retry.status,200,JSON.stringify(retry.body));
+      assert.equal((await http(e.psy,zonePath)).body.data.timeZone,'UTC');
+      assert.deepEqual(await slot(e,appointmentId),snapshot);
+      assert.deepEqual(await slot(e,phoenix.body.data.appointmentId),current);
     });
   } finally {
     db.query=original.query;

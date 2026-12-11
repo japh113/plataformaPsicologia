@@ -291,9 +291,11 @@ async function consultationZone(actor, input, legacy) {
   // The schedule guard has been released before taking episode locks. Each
   // result passes the same current authority checks as the episode calendar.
   const byAssignment = new Map();
-  for (const { id, appointmentId } of result.references.slice(0, 25)) {
+  const reasons = new Map();
+  for (const { id, appointmentId, reason } of result.references.slice(0, 25)) {
     if (!byAssignment.has(id)) byAssignment.set(id, []);
     byAssignment.get(id).push(appointmentId);
+    reasons.set(appointmentId, reason);
   }
   const conflicts = await transaction(async client => {
     await ensureConsultationDestination(client, legacy);
@@ -308,7 +310,9 @@ async function consultationZone(actor, input, legacy) {
     }));
     return rows.flatMap(row => row.appointments).sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
   });
-  return { blocked: true, conflicts, incomplete: result.references.length > conflicts.length };
+  return { blocked: true, currentTimeZone: result.currentTimeZone,
+    conflicts: conflicts.map(slot => ({ ...slot, reason: reasons.get(slot.id) })),
+    incomplete: result.references.length > conflicts.length };
 }
 
 async function consultationCommand(actor, operation, input, id, legacy, professionalList = false) {

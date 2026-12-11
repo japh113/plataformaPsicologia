@@ -24,15 +24,21 @@ function Picker({ label, value, placeholder, icon, panelRole, invalid, children 
     const position = () => {
       const bounds = anchor.getBoundingClientRect();
       const viewport = document.documentElement;
-      const height = window.visualViewport?.height ?? viewport.clientHeight;
-      const above = bounds.top - gap * 2;
-      const below = height - bounds.bottom - gap * 2;
+      const visible = window.visualViewport;
+      const modal = anchor.closest('dialog[open]')?.getBoundingClientRect();
+      const left = Math.max(visible?.offsetLeft ?? 0, modal?.left ?? 0);
+      const top = Math.max(visible?.offsetTop ?? 0, modal?.top ?? 0);
+      const right = Math.min((visible?.offsetLeft ?? 0) + (visible?.width ?? viewport.clientWidth), modal?.right ?? viewport.clientWidth);
+      const bottom = Math.min((visible?.offsetTop ?? 0) + (visible?.height ?? viewport.clientHeight), modal?.bottom ?? viewport.clientHeight);
+      const above = bounds.top - top - gap * 2;
+      const below = bottom - bounds.bottom - gap * 2;
       const useAbove = below < element.scrollHeight && above > below;
 
+      element.style.maxWidth = Math.max(0, right - left - gap * 2) + 'px';
       element.style.maxHeight = Math.max(0, useAbove ? above : below) + 'px';
       element.style.top = useAbove ? 'auto' : bounds.bottom + gap + 'px';
       element.style.bottom = useAbove ? viewport.clientHeight - bounds.top + gap + 'px' : 'auto';
-      element.style.left = Math.max(gap, Math.min(bounds.left, viewport.clientWidth - element.offsetWidth - gap)) + 'px';
+      element.style.left = Math.max(left + gap, Math.min(bounds.left, right - element.offsetWidth - gap)) + 'px';
     };
 
     position();
@@ -72,6 +78,7 @@ function Picker({ label, value, placeholder, icon, panelRole, invalid, children 
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();
+          event.stopPropagation();
           close();
         }
       }}>
