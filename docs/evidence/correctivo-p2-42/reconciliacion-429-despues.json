@@ -1,0 +1,20 @@
+{
+  "headReauditado": "9ecccb0a21d480d4ca7d2a104af4af1f5126c728",
+  "escrituraInicial": 200,
+  "reciboNoEntregado": true,
+  "primerReintento": 429,
+  "primerReintentoSinConsultarServidor": true,
+  "unRegistroConElAddendumIdOriginal": true,
+  "intentoPendiente": true,
+  "nuevaIncorporacionBloqueada": true,
+  "eventosInesperados": 0,
+  "segundoReintento": 429,
+  "mismoReciboCompleto": true,
+  "mismoAddendumId": true,
+  "mismoPayloadEnCadaReintento": true,
+  "unaSolaAdendaNueva": true,
+  "escriturasAutomaticas": 0,
+  "rechazo400DuranteReplayConservaIntento": true,
+  "cambioDeEpisodioDescartaIntento": true,
+  "revocacionDescartaIntento": true
+}

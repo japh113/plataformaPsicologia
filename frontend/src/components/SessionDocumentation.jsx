@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { Check, ClipboardPenLine, FileCheck2, Paperclip } from 'lucide-react';
+import { formatRetryAfter } from '../utils/identityFeedback';
 import { agendaDate } from './episodeWorkspaceDates';
 import { isTransientCareRead } from './careReadFailure';
 
@@ -182,15 +183,23 @@ export default function SessionDocumentation({ path, appointment, authorized, on
       void onChange(operation);
     } catch (failure) {
       if (signal.aborted) return;
-      if ([401, 403, 404].includes(failure.status)) {
+      const { status, retryAfter } = failure;
+      if ([401, 403, 404].includes(status)) {
         discardDenied();
+      } else if (status === 429) {
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? 'en ' + formatRetryAfter(retryAfter) : 'más tarde';
+        setError('Hay un límite temporal de solicitudes. Vuelve a confirmar el resultado ' + wait + '.');
       } else {
-        if (failure.status === 409) {
+        if (status === 409) {
+          setAttempt(null);
           setConfirm(false);
           setConflict(true);
           setCompared(false);
+        } else if (!retry && [400, 413].includes(status)) {
+          // Validation can reject the first POST before it reaches a write.
+          // On replay it says nothing about the original transaction.
+          setAttempt(null);
         }
-        if (failure.status && failure.status !== 408 && failure.status < 500) setAttempt(null);
         setError(failure.message);
       }
     } finally {

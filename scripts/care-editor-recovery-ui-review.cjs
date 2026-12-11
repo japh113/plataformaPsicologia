@@ -10,6 +10,7 @@ const isContext = path => path === '/api/admissions/care-context';
 const isLink = path => path === '/api/bilateral-invitations/linked-patients';
 const isDocumentation = path => path.endsWith('/documentation');
 const isDraft = path => path.endsWith('/save-session-draft');
+const isAddendum = path => path.endsWith('/add-session-addendum');
 const synthetic = 'Texto ficticio de recuperación';
 const otherSynthetic = 'Texto ficticio de otra revisión';
 const button = (scope, name) => scope.getByRole('button', { name, exact: typeof name === 'string' });
@@ -36,6 +37,7 @@ async function main() {
   const tracked = [];
   const unexpected = [];
   const cases = [];
+  let addendumPosts = 0;
   const baseline = 'aac42dd2671278335d0193bc90fb9613eee79a3f';
 
   async function configure(page) {
@@ -50,14 +52,15 @@ async function main() {
     await page.route(api+'/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (request.method()==='POST' && isAddendum(path)) addendumPosts++;
       const index = taps.findIndex(tap => tap.matches(path, request.method()));
       if (index !== -1) {
         const [tap] = taps.splice(index, 1);
         if (tap.status && !tap.forward) {
           deliberate.add(request);
-          await route.fulfill({ status:tap.status, headers:{ 'access-control-allow-origin':'*' },
+          await route.fulfill({ status:tap.status, headers:{ 'access-control-allow-origin':'*', ...tap.headers },
             json:{ message:'Respuesta controlada de la prueba' } });
-          tap.seen.resolve();
+          tap.seen.resolve({ request });
           return;
         }
         const response = await route.fetch({ url:request.url().replace(api, 'http://api:5000') });
@@ -72,8 +75,8 @@ async function main() {
       const response = await route.fetch({ url:request.url().replace(api, 'http://api:5000') });
       await route.fulfill({ response }).catch(()=>{});
     });
-    return (matches, { status, forward } = {}) => {
-      const tap = { matches, status, forward, seen:deferred(), release:deferred() };
+    return (matches, { status, forward, headers } = {}) => {
+      const tap = { matches, status, forward, headers, seen:deferred(), release:deferred() };
       taps.push(tap);
       return tap;
     };
@@ -126,6 +129,59 @@ async function main() {
     await note(page).waitFor({state:'detached'});
   }
 
+  async function loseAddendumReceipt({ page, intercept }) {
+    const editor = note(page);
+    const held = intercept((path,method) => method==='POST' && isAddendum(path), {status:503,forward:true});
+    await editor.getByLabel('Motivo',{exact:true}).fill(synthetic);
+    await editor.getByLabel('Corrección o ampliación').fill(otherSynthetic);
+    await button(editor,'Incorporar adenda').click();
+    const write = await waitFor(held.seen.promise,'La incorporación de la adenda no llegó al servidor');
+    assert.equal(write.response.status(),200);
+    const receipt = (await write.response.json()).data;
+    const original = write.request.postDataJSON();
+    assert.ok(original.operationId && original.appointmentId && Number.isInteger(original.expectedRevision));
+    assert.ok(receipt.addendumId && receipt.appointmentId === original.appointmentId && receipt.revision === original.expectedRevision);
+    held.release.resolve();
+    await button(editor,'Confirmar resultado').waitFor();
+    return { write, receipt };
+  }
+
+  async function readAddenda(page, write) {
+    const url = new URL(write.request.url().replace(api,'http://api:5000').replace(/add-session-addendum$/,'documentation'));
+    url.searchParams.set('appointmentId',write.request.postDataJSON().appointmentId);
+    const response = await page.request.get(url.href,{headers:{authorization:await write.request.headerValue('authorization')}});
+    assert.equal(response.status(),200);
+    const { data } = await response.json();
+    assert.equal(data.state,'finalized');
+    return data.addenda;
+  }
+
+  async function blockConfirmation({ page, intercept }, write, status, headers) {
+    const target = new URL(write.request.url()).pathname;
+    const blocked = intercept((path,method) => method==='POST' && path===target,{status,headers});
+    const editor = note(page);
+    await button(editor,'Confirmar resultado').click();
+    const attempt = await waitFor(blocked.seen.promise,'No se capturó el reintento limitado');
+    assert.ok(attempt.request.postData() === write.request.postData(),'la confirmación conserva el payload exacto');
+    await editor.getByText('Procesando…',{exact:true}).waitFor({state:'hidden'});
+    await editor.getByRole('alert').waitFor();
+    return {
+      pending:await button(editor,'Confirmar resultado').count() === 1,
+      incorporationBlocked:await button(editor,'Incorporar adenda').count() === 1
+        ? await button(editor,'Incorporar adenda').isDisabled() : null,
+    };
+  }
+
+  async function captureLimit(page, filename) {
+    const editor = note(page);
+    const alert = editor.getByRole('alert');
+    await alert.scrollIntoViewIfNeeded();
+    const [messageBox, buttonBox] = await Promise.all([alert.boundingBox(), button(editor,'Confirmar resultado').boundingBox()]);
+    await page.screenshot({path:'/evidence/'+filename,clip:{
+      x:messageBox.x, y:messageBox.y, width:messageBox.width, height:buttonBox.y+buttonBox.height-messageBox.y,
+    }});
+  }
+
   try {
     const pro = await actor('bp4',{width:1440,height:900});
     const { page, intercept } = pro;
@@ -160,6 +216,55 @@ async function main() {
     assert.ok(await note(page).getByLabel('Corrección o ampliación').inputValue() === otherSynthetic,'adenda retenida');
     await closeDiscard(page);
     cases.push('campos de adenda tras caída de vínculos');
+
+    await button(page,/^Consultar sesión del /).first().click();
+    await note(page).getByRole('heading',{name:'Nota finalizada',exact:true}).waitFor();
+    const countBeforeWrite = await note(page).locator('.care-editor__addendum').count();
+    const addendum = await loseAddendumReceipt(pro);
+    const addendaAfterWrite = await readAddenda(page,addendum.write);
+    assert.equal(addendaAfterWrite.length,countBeforeWrite+1);
+    assert.equal(addendaAfterWrite.filter(item=>item.id===addendum.receipt.addendumId).length,1);
+    await loseAndRecover(pro,isContext,'POST');
+    const limited = await blockConfirmation(pro,addendum.write,429,{
+      'Retry-After':'2','Access-Control-Expose-Headers':'Retry-After',
+    });
+    const rateLimitReport = {
+      headReauditado:'9ecccb0a21d480d4ca7d2a104af4af1f5126c728',
+      escrituraInicial:200, reciboNoEntregado:true, primerReintento:429,
+      primerReintentoSinConsultarServidor:true,
+      unRegistroConElAddendumIdOriginal:addendaAfterWrite.filter(item=>item.id===addendum.receipt.addendumId).length===1,
+      intentoPendiente:limited.pending, nuevaIncorporacionBloqueada:limited.incorporationBlocked,
+      eventosInesperados:unexpected.length,
+    };
+    assert.deepEqual(unexpected,[]);
+    fs.writeFileSync('/evidence/reconciliacion-429.json',JSON.stringify(rateLimitReport,null,2)+'\n');
+    assert.ok(limited.pending && limited.incorporationBlocked,'un 429 debe conservar la confirmación e impedir una nueva incorporación');
+    assert.match(await note(page).getByRole('alert').innerText(),/2 segundos/);
+    await captureLimit(page,'limite-escritorio.png');
+    await page.setViewportSize({width:390,height:900});
+    await captureLimit(page,'limite-movil.png');
+    await page.setViewportSize({width:1440,height:900});
+    const limitedAgain = await blockConfirmation(pro,addendum.write,429);
+    assert.ok(limitedAgain.pending && limitedAgain.incorporationBlocked,'un segundo 429 mantiene bloqueada la nueva incorporación');
+    assert.match(await note(page).getByRole('alert').innerText(),/más tarde/);
+
+    const addendumPath = new URL(addendum.write.request.url()).pathname;
+    const reconciled = intercept((path,method)=>method==='POST'&&path===addendumPath);
+    await button(note(page),'Confirmar resultado').click();
+    const addendumRetry = await waitFor(reconciled.seen.promise,'No se consultó el recibo original de la adenda');
+    assert.equal(addendumRetry.response.status(),200);
+    assert.ok(addendumRetry.request.postData()===addendum.write.request.postData(),'replay exacto de la adenda');
+    assert.ok(JSON.stringify((await addendumRetry.response.json()).data)===JSON.stringify(addendum.receipt),
+      'mismo recibo completo incluido addendumId');
+    reconciled.release.resolve();
+    await note(page).getByText('Adenda incorporada.',{exact:true}).waitFor();
+    const addendaAfterReplay = await readAddenda(page,addendum.write);
+    assert.ok(addendaAfterReplay.length===addendaAfterWrite.length &&
+      addendaAfterReplay.every((item,index)=>item.id===addendaAfterWrite[index].id),'el replay no añade otro registro');
+    assert.equal(addendumPosts,4,'solo hubo cuatro POST iniciados expresamente');
+    await button(note(page),'Cerrar').click();
+    await note(page).waitFor({state:'detached'});
+    cases.push('adenda registrada con PostgreSQL, dos respuestas 429 y un único recibo');
 
     async function replay(write, receipt) {
       const reconciled = intercept((p,m)=>m==='POST'&&isDraft(p));
@@ -230,6 +335,24 @@ async function main() {
     await note(page).waitFor({state:'detached'});
     cases.push('confirmación exacta y conflictos de revisión');
 
+    await button(page,/^Consultar sesión del /).first().click();
+    const scopedAddendum = await loseAddendumReceipt(pro);
+    assert.ok((await blockConfirmation(pro,scopedAddendum.write,429)).pending);
+    const invalidReplay = await blockConfirmation(pro,scopedAddendum.write,400);
+    assert.ok(invalidReplay.pending && invalidReplay.incorporationBlocked,'un rechazo previo al recibo no libera la operación original');
+    await page.getByRole('button',{name:'Volver a Mis pacientes',exact:true,includeHidden:true}).evaluate(el=>el.click());
+    await note(page).waitFor({state:'detached'});
+    await button(page,'Abrir atención de bq6').click();
+    await button(page,'Volver a Mis pacientes').click();
+    await button(page,'Abrir atención de bq5').click();
+    await tab(page,'Notas').click();
+    await button(page,/^Consultar sesión del /).first().click();
+    await note(page).getByRole('heading',{name:'Nota finalizada',exact:true}).waitFor();
+    assert.equal(await button(note(page),'Confirmar resultado').count(),0,'el intento limitado no regresa después de A → B → A');
+    assert.equal(await note(page).getByLabel('Motivo',{exact:true}).inputValue(),'');
+    await button(note(page),'Cerrar').click();
+    await note(page).waitFor({state:'detached'});
+
     // Session A -> B -> A while the first scope has a reply waiting.
     const firstRead = intercept((p,m)=>m==='GET'&&isDocumentation(p));
     await button(page,/^Continuar sesión del /).first().click();
@@ -281,6 +404,11 @@ async function main() {
     await field(page).fill(synthetic);
     cases.push('cambio de episodio, cita y sesión, sin restauración tardía');
 
+    const failedDraft = intercept((path,method)=>method==='POST'&&isDraft(path),{status:503});
+    await button(note(page),'Guardar borrador').click();
+    const draftAttempt = await waitFor(failedDraft.seen.promise,'Faltó la escritura sin recibo antes de revocar');
+    await button(note(page),'Confirmar resultado').waitFor();
+    assert.ok((await blockConfirmation(pro,draftAttempt,429)).pending);
     const patient = await actor('bq5',{width:390,height:900});
     await button(patient.page,'Ver atención').click();
     await tab(patient.page,'Documentos').click();
@@ -298,6 +426,10 @@ async function main() {
     cases.push('revocación real retira el editor y su contenido');
 
     assert.deepEqual(unexpected,[]);
+    Object.assign(rateLimitReport,{ segundoReintento:429, mismoReciboCompleto:true, mismoAddendumId:true,
+      mismoPayloadEnCadaReintento:true, unaSolaAdendaNueva:true, escriturasAutomaticas:0, rechazo400DuranteReplayConservaIntento:true,
+      cambioDeEpisodioDescartaIntento:true, revocacionDescartaIntento:true, eventosInesperados:unexpected.length });
+    fs.writeFileSync('/evidence/reconciliacion-429.json',JSON.stringify(rateLimitReport,null,2)+'\n');
     const report = { headAuditado:baseline, casos:cases, eventosInesperados:unexpected.length };
     fs.writeFileSync('/evidence/recuperacion.json',JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify(report));
