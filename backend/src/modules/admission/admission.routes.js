@@ -3,10 +3,10 @@ import { rateLimit } from 'express-rate-limit';
 import { authenticate } from '../../middlewares/authMiddleware.js';
 import { createPublicAuthLimiter, publicAuthClientKey } from '../auth/public-auth-limiter.js';
 import { command,configuration,consultation } from './admission.service.js';
-import { documentWrites, workspaceReads } from './consultation-workspace.js';
+import { agendaWrites, documentWrites, workspaceReads } from './consultation-workspace.js';
 import { errorFor } from './admission.policy.js';
 
-const listOperations = new Set(['list', 'withdrawals', 'care-context', 'calendar']);
+const listOperations = new Set(['list', 'withdrawals', 'care-context', 'calendar', 'set-agenda-zone']);
 const authenticatedAccount = req => req.user?.id || null;
 // Shared by both routers. The list budget counts requests with fan-out and
 // leaves two of the four clinical work slots available for short operations.
@@ -54,8 +54,12 @@ const handle = (operation, submit = command) => {
     try {
       const input = req.method === 'GET' ? (workspaceRead ? req.query : {}) : req.body;
       const data = await submit(req.user, operation, input, req.params.id);
+      if (operation === 'set-agenda-zone' && data?.blocked) {
+        return res.status(409).json({ success: false, code: 'AGENDA_ZONE_COVERAGE',
+          message: 'La zona sigue igual. Hay citas confirmadas que perderían cobertura.', data });
+      }
       res.json({ success: true, data, ...(data?.incomplete ? { incomplete: true } : {}),
-        ...(data?.windowed ? { windowed: true } : {}) });
+        ...(data?.windowed ? { windowed: true } : {}), ...(data?.agenda ? { agenda: true } : {}) });
     } catch (error) {
       const safe = errorFor(error);
       return res.status(safe.status).json({ success: false, message: safe.message, ...(safe.code ? { code: safe.code } : {}) });
@@ -78,11 +82,15 @@ consultations.post('/:id/care-review', careBudget, authenticateAdmission, handle
 consultations.use(consultationAuthBudget, authenticateAdmission);
 consultations.get('/',handle('list',consultation));
 consultations.get('/calendar',handle('calendar',consultation));
+consultations.get('/agenda-zone',handle('agenda-zone',consultation));
+consultations.post('/agenda-zone',handle('set-agenda-zone',consultation));
 consultations.get('/:id/history',handle('history-page',consultation));
 consultations.get('/:id/documentation',handle('session-documentation',consultation));
+consultations.get('/:id/slots',handle('slots',consultation));
+consultations.get('/:id/agenda-history',handle('agenda-history',consultation));
 consultations.get('/withdrawals',handle('withdrawals',consultation));
 consultations.get('/:id',handle('status',consultation));
-for(const op of ['sufficiency','consent','withdraw','revoke-admission','activate','book','complete','cancel','note', ...documentWrites]) {
+for(const op of ['sufficiency','consent','withdraw','revoke-admission','activate','book','complete','cancel','note', ...documentWrites, ...agendaWrites]) {
   consultations.post('/:id/'+op,handle(op,consultation));
 }
 

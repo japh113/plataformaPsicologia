@@ -1,0 +1,17 @@
+{
+  "chromium": "156.0.8078.4",
+  "failures": [],
+  "observations": [
+    {
+      "audience": "profesional",
+      "status": 409,
+      "path": "/api/admissions/consultations/agenda-zone"
+    },
+    {
+      "audience": "profesional",
+      "status": 429,
+      "path": "/api/admissions/consultations/:id/reschedule"
+    }
+  ],
+  "exactRescheduleReplay": true
+}

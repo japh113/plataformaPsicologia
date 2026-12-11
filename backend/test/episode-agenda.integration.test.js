@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { request } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
@@ -64,14 +65,24 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
 
-    async function http(userId, path, payload, method = payload ? 'POST' : 'GET', sessionToken) {
+    let localAddress = '127.0.0.1';
+    function http(userId, path, payload, method = payload ? 'POST' : 'GET', sessionToken) {
       const token = sessionToken ?? jwt.sign({ sub: userId, sv: 0 }, env.jwtSecret, { expiresIn: '1h' });
-      const response = await fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
-        method,
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      const url = 'http://127.0.0.1:' + server.address().port + '/api' + path;
+      const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+      return new Promise((resolve, reject) => {
+        const call = request(url, { method, headers, localAddress }, async response => {
+          try {
+            let body = '';
+            for await (const chunk of response) body += chunk;
+            resolve({ status: response.statusCode, body: JSON.parse(body) });
+          } catch (error) {
+            reject(error);
+          }
+        });
+        call.on('error', reject);
+        call.end(payload ? JSON.stringify(payload) : undefined);
       });
-      return { status: response.status, body: await response.json() };
     }
     function consult(id, assignment, operation, payload, sessionToken) {
       if (['book','complete','cancel'].includes(operation)) payload = { operationId: randomUUID(), ...payload };
@@ -252,16 +263,20 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       await barrier.query('BEGIN');
       await barrier.query('SELECT public.consultation_acquire_schedule()');
       const outcomes = [];
+      let observation;
       try {
         outcomes.push(one());
         await waitForBlocked(1);
         outcomes.push(two());
         await waitForBlocked(2);
+      } catch (error) {
+        observation = error;
       } finally {
         await barrier.query('ROLLBACK');
-        await Promise.allSettled(outcomes);
       }
-      return Promise.all(outcomes);
+      const results = await Promise.all(outcomes);
+      assert.ok(!observation, observation?.message + ' · HTTP ' + results.map(result => result.status).join(', '));
+      return results;
     }
 
     await t.test('shared guard serializes disjoint episodes, overlapping episodes and legacy slot writers in both orders', async () => {
@@ -868,6 +883,201 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.ok([401,403,404].includes(denied.status));
       assert.doesNotMatch(JSON.stringify(denied.body),/canPrepare|canActivate|episodeId/);
       assert.deepEqual((await pairSnapshot()).rows,original);
+    });
+    await t.test('027 keeps independent attendance, stable rescheduling and zone coverage under the shared guard', async () => {
+      // Use a second actual loopback peer. The preceding HTTP suites consume
+      // the first peer's shared admission budget without changing server limits.
+      localAddress = '127.0.0.2';
+      const ledger026 = (await client.query('SELECT * FROM psicopanel_schema_migrations ORDER BY version')).rows;
+      const stored = (await client.query('SELECT * FROM consultation_appointments ORDER BY id')).rows;
+      const settings = { ...options, target: '027' };
+      assert.equal((await migrate(client, settings)).status, 'applied');
+      assert.equal((await migrate(client, settings)).status, 'already-applied');
+      assert.deepEqual((await client.query("SELECT * FROM psicopanel_schema_migrations WHERE version<'027' ORDER BY version")).rows, ledger026);
+      assert.deepEqual((await client.query('SELECT * FROM consultation_appointments ORDER BY id')).rows,
+        stored.map(slot => ({ ...slot, schedule_revision: 0 })));
+      await assert.rejects(pool.query('SELECT * FROM consultation_agenda_events'), { code: '42501' });
+      await assert.rejects(restricted.query('SELECT * FROM consultation_agenda_zones'), { code: '42501' });
+
+      const { rows: [times] } = await client.query(`SELECT
+        consultation_schedule_instant('2030-03-10','02:00','America/Los_Angeles') AS gap,
+        consultation_schedule_instant('2030-11-03','01:00','America/Los_Angeles') AS fold,
+        consultation_schedule_instant('2030-10-06','02:00','Australia/Lord_Howe') AS half_hour_gap,
+        consultation_schedule_instant('2030-04-01','00:00','Asia/Kathmandu') AS quarter_hour,
+        consultation_schedule_instant('2030-04-01','01:00','Asia/Kathmandu') AS quarter_hour_end,
+        consultation_legacy_conflict('bq4','2030-11-03','01:00','bq4','bp1','2030-11-03T08:30:00Z') AS legacy_fold_early,
+        consultation_legacy_conflict('bq4','2030-11-03','01:00','bq4','bp1','2030-11-03T09:30:00Z') AS legacy_fold_late,
+        consultation_legacy_conflict('bq4','2030-11-03','01:00','bq4','bp1','2030-11-04T09:30:00Z') AS legacy_disjoint`);
+      assert.equal(times.gap, null);
+      assert.equal(times.fold, null);
+      assert.equal(times.half_hour_gap, null);
+      assert.equal(times.quarter_hour.toISOString(), '2030-03-31T18:15:00.000Z');
+      assert.equal(times.quarter_hour_end - times.quarter_hour, 3600000);
+      assert.equal(times.legacy_fold_early && times.legacy_fold_late, true);
+      assert.equal(times.legacy_disjoint,false);
+
+      const { rows: [e] } = await client.query(`SELECT a.id,a.episode_id::text AS "episodeId",
+        a.account_id AS pac,a.psychologist_id AS psy FROM admission_assignments a JOIN clinical_episodes e ON e.id=a.episode_id
+        WHERE a.psychologist_id='bp12' AND e.status='active'`);
+      const another = await prepare(e.psy,'bq2');
+      await expectOk(another.psy,another,'activate',{ consentId:(await accept(another,await declare(another))).consentId });
+      await client.query(`INSERT INTO psychologist_availability_blocks(psychologist_user_id,weekday,start_time,end_time)
+        SELECT $1,day,time '08:00',time '18:00' FROM generate_series(0,6) day`, [e.psy]);
+      await client.query("INSERT INTO psychologist_patient_access(psychologist_user_id,patient_id) VALUES ($1,'bq4')", [e.psy]);
+      const base = '/admissions/consultations/';
+      const zonePath = base + 'agenda-zone';
+      const originalZone = 'America/Los_Angeles';
+      const slot = (episode, id) => client.query('SELECT * FROM consultation_appointments WHERE episode_id=$1 AND id=$2',
+        [episode.episodeId,id]).then(response => response.rows[0]);
+      const move = (appointmentId, day, extra = {}) => consult(e.psy,e,'reschedule',{
+        operationId:randomUUID(),appointmentId,expectedRevision:0,date:day,time:'11:00',timeZone:originalZone,...extra,
+      });
+      const setZone = (timeZone, extra = {}) => http(e.psy,zonePath,{ ...action(),expectedTimeZone:originalZone,timeZone,...extra });
+      assert.equal((await http(e.pac,zonePath)).status,404);
+      assert.equal((await setZone('Etc/Inventada')).status,400);
+      assert.equal((await book(e,clock.past,'10:00')).status,409);
+
+      const { rows: [{ owner }] } = await client.query(`SELECT proowner::regrole::text AS owner FROM pg_proc
+        WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
+      async function past(episode, offset, kind) {
+        await client.query('BEGIN');
+        try {
+          await client.query("SELECT set_config('role',$1,true)",[owner]);
+          const { rows:[row] } = await client.query(`INSERT INTO consultation_appointments
+            (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+            VALUES($1,$2,$3,$4::date-$5::integer,'10:00',$6,'America/Los_Angeles',
+              public.consultation_schedule_instant($4::date-$5::integer,time '10:00')) RETURNING id`,
+          [episode.episodeId,episode.pac,episode.psy,clock.past,offset,kind]);
+          await client.query('COMMIT');
+          return row.id;
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        }
+      }
+      const firstPast = await past(e,1,'first');
+      await expectOk(e.psy,e,'complete',{ appointmentId:firstPast });
+      const absent = await past(e,2,'follow_up');
+      const attendance = { operationId:randomUUID(),appointmentId:absent,expectedRevision:0 };
+      assert.equal((await consult(e.pac,e,'no-show',attendance)).status,404);
+      const absence = await expectOk(e.psy,e,'no-show',attendance);
+      assert.equal(absence.status,'no_show');
+      assert.deepEqual(await expectOk(e.psy,e,'no-show',attendance),absence);
+      const list = await http(e.pac,base+e.id+'/history?status=no_show');
+      assert.deepEqual(list.body.data.appointments.map(item => item.id),[absent]);
+      assert.doesNotMatch(JSON.stringify(list.body),/documentation|hasAgendaHistory|bookingTimeZone|scheduleRevision/);
+      assert.equal((await ownStatus(e.psy,e)).workspace.lastSession.id,firstPast);
+      assert.equal((await expectOk(e.psy,e,'correct-attendance',{ ...attendance,
+        operationId:randomUUID(),expectedRevision:1,status:'completed' })).status,'completed');
+      await expectOk(e.psy,e,'save-session-draft',{
+        operationId:randomUUID(),appointmentId:absent,expectedRevision:0,fields:{ evolution:'Ficticia',interventions:'',observations:'',plan:'' },
+      });
+      assert.equal((await consult(e.psy,e,'correct-attendance',{ ...attendance,
+        operationId:randomUUID(),expectedRevision:2,status:'no_show' })).status,409);
+      assert.equal((await http(e.pac,base+e.id+'/agenda-history?appointmentId='+absent)).status,404);
+
+      const booked = await okBook(e,date(150),'11:00');
+      const appointmentId = booked.appointmentId;
+      const original = await slot(e,appointmentId);
+      assert.equal((await consult(e.psy,e,'no-show',{ ...attendance,appointmentId,operationId:randomUUID() })).status,409);
+      const blocked = await setZone('UTC');
+      assert.equal(blocked.status,409);
+      assert.ok(blocked.body.data.conflicts.some(item=>item.id===appointmentId));
+      assert.equal((await http(e.psy,zonePath)).body.data.timeZone,originalZone);
+      assert.deepEqual(await slot(e,appointmentId),original);
+
+      const competitor = (await okBook(another,date(151),'11:00')).appointmentId;
+      assert.equal((await move(appointmentId,date(151))).status,409);
+      assert.deepEqual(await slot(e,appointmentId),original);
+      await expectOk(another.pac,another,'cancel',{ appointmentId:competitor });
+      const operationId = randomUUID();
+      const query = pg.Client.prototype.query;
+      let injected = false;
+      pg.Client.prototype.query = async function (...args) {
+        if (!injected && this.user === options.admissionClientRole && args[0] === 'COMMIT') {
+          const committed = await query.apply(this,args);
+          injected = true;
+          if (committed.command === 'COMMIT') throw Object.assign(new Error('fictional lost COMMIT acknowledgement'),{ code:'ECONNRESET' });
+          return committed;
+        }
+        return query.apply(this,args);
+      };
+      try {
+        const uncertain = await move(appointmentId,date(151),{ operationId });
+        assert.equal(uncertain.status,503);
+        assert.equal(uncertain.body.code,'AGENDA_RESULT_UNKNOWN');
+      } finally {
+        pg.Client.prototype.query = query;
+      }
+      const didMove = await move(appointmentId,date(151),{ operationId });
+      assert.equal(didMove.status,200,JSON.stringify(didMove.body));
+      assert.equal(didMove.body.data.appointmentId,appointmentId);
+      assert.equal((await move(appointmentId,date(152),{ operationId })).status,409);
+      const record = await http(e.psy,base+e.id+'/agenda-history?appointmentId='+appointmentId);
+      assert.deepEqual(record.body.data.events.map(item=>[item.previousDate,item.date]),[[date(150),date(151)]]);
+      assert.deepEqual((await client.query('SELECT actor_id FROM consultation_agenda_events WHERE appointment_id=$1',[appointmentId])).rows,
+        [{ actor_id:e.psy }]);
+
+      for (const reverse of [false,true]) {
+        const from = date(reverse?161:160);
+        const target = date(reverse?171:170);
+        const source = (await okBook(e,from,'11:00')).appointmentId;
+        const actions = [() => move(source,target),() => book(another,target,'11:00')];
+        if (reverse) actions.reverse();
+        const [winner, loser] = await ordered(...actions);
+        assert.equal(winner.status,200,JSON.stringify(winner.body));
+        assert.equal(loser.status,409,JSON.stringify(loser.body));
+        assert.equal((await slot(e,source)).starts_at.toISOString().slice(0,10),reverse?from:target);
+        if (reverse) await expectOk(another.pac,another,'cancel',{ appointmentId:winner.body.data.appointmentId });
+      }
+
+      const moving = (await okBook(e,date(162),'11:00')).appointmentId;
+      const doubleMove = await ordered(() => move(moving,date(172)), () => move(moving,date(173)));
+      assert.deepEqual(doubleMove.map(result=>result.status),[200,409]);
+      const cancelling = (await okBook(e,date(163),'11:00')).appointmentId;
+      const cancelled = await ordered(() => consult(e.pac,e,'cancel',{ appointmentId:cancelling }),() => move(cancelling,date(174)));
+      assert.deepEqual(cancelled.map(result=>result.status),[200,409]);
+      const cover = (await okBook(e,date(164),'11:00')).appointmentId;
+      const exception = (day) => http(e.psy,'/availability/me/exceptions/'+day,{ isUnavailable:true,blocks:[] },'PUT');
+      assert.deepEqual((await ordered(() => move(cover,date(175)), () => exception(date(175)))).map(result=>result.status),[200,409]);
+      assert.deepEqual((await ordered(() => exception(date(176)), () => move(cover,date(176),{ expectedRevision:1 }))).map(result=>result.status),[200,409]);
+
+      const legacySource = (await okBook(e,date(165),'11:00')).appointmentId;
+      const legacy = (day) => http(e.psy,'/appointments',{ patientId:'bq4',scheduledDate:day,scheduledTime:'11:00' });
+      for (const reverse of [false,true]) {
+        const day = date(reverse?178:177);
+        const sourceBefore = await slot(e,legacySource);
+        const actions = [() => legacy(day), () => move(legacySource,day,{ expectedRevision:sourceBefore.schedule_revision })];
+        if (reverse) actions.reverse();
+        const responses = await ordered(...actions);
+        const [legacyResult, episodeResult] = reverse ? responses.reverse() : responses;
+        assert.equal([legacyResult,episodeResult].filter(result=>result.status<300).length,1);
+        if (legacyResult.status === 201) {
+          assert.equal(episodeResult.status,409);
+          assert.deepEqual(await slot(e,legacySource),sourceBefore);
+        } else {
+          assert.equal(legacyResult.status,409);
+          assert.equal(episodeResult.status,200);
+          assert.equal((await slot(e,legacySource)).starts_at.toISOString().slice(0,10),day);
+        }
+      }
+
+      const snapshot = await slot(e,appointmentId);
+      const zoneOperation = randomUUID();
+      const revised = await setZone('America/Phoenix',{ operationId:zoneOperation });
+      assert.equal(revised.status,200,JSON.stringify(revised.body));
+      assert.deepEqual(await setZone('America/Phoenix',{ operationId:zoneOperation }),revised);
+      assert.equal((await client.query('SELECT count(*)::int n FROM consultation_agenda_zone_events WHERE actor_id=$1',[e.psy])).rows[0].n,1);
+      assert.deepEqual(await slot(e,appointmentId),snapshot);
+      const open = await http(e.psy,base+e.id+'/slots?date='+date(179));
+      assert.equal(open.body.data.timeZone,'America/Phoenix');
+      assert.ok(open.body.data.times.includes('11:00'));
+      assert.equal((await book(e,date(179),'11:00',{ timeZone:originalZone })).status,409);
+      const phoenix = await book(e,date(179),'11:00',{ timeZone:'America/Phoenix' });
+      assert.equal(phoenix.status,200,JSON.stringify(phoenix.body));
+      const current = await slot(e,phoenix.body.data.appointmentId);
+      assert.equal(current.schedule_timezone,'America/Phoenix');
+      assert.equal(current.starts_at.toISOString(),date(179)+'T18:00:00.000Z');
     });
   } finally {
     db.query=original.query;

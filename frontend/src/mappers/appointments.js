@@ -219,6 +219,11 @@ export const mapBackendWaitlistToUiWaitlistEntry = (entry) => ({
   creadaEn: entry.createdAt,
 });
 
+export function hasEpisodeAppointmentActions(appointment) {
+  return appointment.canCancel || appointment.canComplete || appointment.canReschedule ||
+    appointment.canMarkNoShow || appointment.canCorrect || appointment.hasAgendaHistory;
+}
+
 export const firstAppointmentStatus = slot => ({
   pending: 'Pendiente', completed: 'Completada', cancelled: 'Cancelada', no_show: 'No asistió',
 }[slot.status] ?? 'Por confirmar');
@@ -244,6 +249,11 @@ export function getFirstCalendarAppointments(consultations, assignments) {
         ...(slot.kind ? { episodeAppointment: {
           id: slot.id, date: slot.date, time: slot.time, status: slot.status, upcoming: slot.upcoming === true,
           canCancel: slot.canCancel === true, canComplete: slot.canComplete === true, needsResolution: slot.needsResolution === true,
+          ...(slot.startsAt && { startsAt: slot.startsAt }), ...(slot.timeZone && { timeZone: slot.timeZone }),
+          ...(slot.bookingTimeZone && {
+            scheduleRevision: slot.scheduleRevision, bookingTimeZone: slot.bookingTimeZone, canReschedule: slot.canReschedule,
+            canMarkNoShow: slot.canMarkNoShow, canCorrect: slot.canCorrect, hasAgendaHistory: slot.hasAgendaHistory,
+          }),
         }, title: slot.kind === 'follow_up' ? 'Cita de seguimiento' : 'Primera cita',
           historicalOnly: consultation.historicalOnly || consultation.status === 'withdrawn' } : {}),
       }];

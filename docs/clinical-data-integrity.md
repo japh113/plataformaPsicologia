@@ -38,6 +38,8 @@ Las relaciones clinicas hacia pacientes, citas, notas y autores usan `RESTRICT` 
 
 ## Permisos revisados
 
+La [agenda por episodio de SQL 027](stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-1) conserva el UUID al reprogramar y la referencia temporal de cada cita. La historia atribuida y la corrección de asistencia quedan protegidas dentro de la misma transacción. Los borradores, las notas incorporadas y los originales previos impiden reclasificar una cita como inasistencia. La regla anterior de Los Ángeles sigue aplicando a las citas y notas legacy.
+
 Las mutaciones clinicas de creacion, eliminacion/retiro y notas exigen psicologo. Pacientes solo pueden marcar el cumplimiento de sus propias tareas/objetivos; el servicio tambien rechaza cambios al texto por otros roles. Admin y soporte no adquieren lectura clinica global. Superadmin mantiene su alcance excepcional de lectura existente, con las diferencias de campos que ya tenia la API; no obtiene permiso nuevo para borrar.
 
 La autorizacion de lectura usa vinculo activo **o** `psychologist_patient_access`. Algunas validaciones de agenda, disponibilidad, espera y seleccion de series aun dependen solo de esta tabla heredada. El flujo normal sincroniza ambas al cambiar vinculos, pero bases inconsistentes pueden mostrar un expediente y rechazar alguna operacion. No se amplia ni se elimina ese fallback en esta fase. Tampoco se introduce un flujo break-glass; sigue pendiente una revision especifica de ese acceso excepcional.

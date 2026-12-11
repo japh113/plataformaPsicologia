@@ -1,69 +1,129 @@
-import { useEffect, useRef, useState } from 'react';
-import { apiRequest } from '../api/client';
+import { useId, useRef, useState } from 'react';
+import { CalendarClock, History } from 'lucide-react';
+import { firstAppointmentStatus, hasEpisodeAppointmentActions } from '../mappers/appointments';
 import { SensitiveAction } from './CareDisclosure';
+import { TemporalDatePicker, TemporalSelect } from './TemporalPicker';
+import { agendaToday, appointmentZoneLabel } from './episodeWorkspaceDates';
+import { useCareRead } from './useCareRead';
+import { useAgendaWrites } from './useAgendaWrites';
 
-const secondary = 'care-appointment-action min-h-11 rounded-lg border border-indigo-200 bg-white px-3 text-sm font-semibold text-indigo-800 disabled:opacity-50';
+function Reschedule({ appointment, path, submit, disabled, error }) {
+  const dialog = useRef(null);
+  const trigger = useRef(null);
+  const id = useId();
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
+  const slots = useCareRead(date ? path + '/slots?' + new URLSearchParams({ date, appointmentId: appointment.id }) : null);
+  const selected = slots.data?.times?.includes(time);
+  return <>
+    <button ref={trigger} type="button" className="care-button" disabled={disabled}
+      onClick={() => { setDate(agendaToday(new Date(), appointment.bookingTimeZone)); setTime(''); dialog.current.showModal(); }}>
+      <CalendarClock size={16} aria-hidden="true" /> Reprogramar
+    </button>
+    <dialog ref={dialog} aria-labelledby={id} className="care-dialog w-[min(32rem,calc(100%-2rem))] rounded-2xl p-5 shadow-xl backdrop:bg-slate-950/55"
+      onClose={() => { setDate(''); trigger.current?.focus(); }}>
+      <form className="space-y-4" onSubmit={async event => {
+        event.preventDefault();
+        if (!selected || disabled) return;
+        if (await submit('reschedule', { date, time, timeZone: slots.data.timeZone })) dialog.current?.close();
+        else { setTime(''); void slots.reload(); }
+      }}>
+        <h3 id={id} className="text-lg font-bold">Reprogramar cita</h3>
+        <p>El turno del {appointment.date} a las {appointment.time} ({appointmentZoneLabel(appointment.timeZone)}) se liberará al confirmar el nuevo horario.</p>
+        <TemporalDatePicker label="Nueva fecha" value={date} onChange={value => { setDate(value); setTime(''); }} />
+        {slots.loading && <p role="status">Consultando horarios…</p>}
+        {slots.error && <p role="alert">{slots.error} <button type="button" className="care-button" onClick={() => void slots.reload()}>Actualizar</button></p>}
+        {slots.data && <p className="care-muted">Zona del nuevo horario · {appointmentZoneLabel(slots.data.timeZone)}</p>}
+        {slots.data?.times.length === 0 && <p className="care-empty">No hay turnos disponibles en esta fecha.</p>}
+        {Boolean(slots.data?.times.length) && <TemporalSelect label="Nueva hora" value={selected ? time : ''}
+          options={['', ...slots.data.times].map(value => [value, value || 'Elige una hora'])} onChange={setTime} />}
+        {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="care-button" onClick={() => dialog.current.close()}>Volver</button>
+          <button type="submit" className="care-button care-button--primary" disabled={disabled || !selected}>Confirmar reprogramación</button>
+        </div>
+      </form>
+    </dialog>
+  </>;
+}
+
+function AgendaHistory({ path, appointment }) {
+  const dialog = useRef(null);
+  const trigger = useRef(null);
+  const title = useId();
+  const [opened, setOpened] = useState(false);
+  const read = useCareRead(opened ? path + '/agenda-history?' + new URLSearchParams({ appointmentId: appointment.id }) : null,
+    null, appointment.scheduleRevision);
+  return <>
+    <button ref={trigger} type="button" className="care-button" onClick={() => { setOpened(true); dialog.current.showModal(); }}>
+      <History size={16} aria-hidden="true" /> Ver cambios
+    </button>
+    <dialog ref={dialog} aria-labelledby={title} onClose={() => { setOpened(false); trigger.current?.focus(); }}
+      className="care-dialog w-[min(34rem,calc(100%-2rem))] space-y-4 rounded-2xl p-5 shadow-xl backdrop:bg-slate-950/55">
+      <h3 id={title} className="text-lg font-bold">Cambios de la cita</h3>
+      {read.loading && <p role="status">Consultando cambios…</p>}
+      {read.error && <p role="alert">{read.error}</p>}
+      <ol className="space-y-3">{read.data?.events.map(event => <li key={event.revision} className="rounded-xl border border-slate-200 p-3">
+        <p className="font-semibold">{event.event === 'rescheduled' ? 'Cita reprogramada' : event.event === 'no_show' ? 'Inasistencia registrada' : 'Asistencia corregida'}</p>
+        <p className="text-sm">{event.event === 'rescheduled'
+          ? event.previousDate + ' · ' + event.previousTime + ' (' + appointmentZoneLabel(event.previousTimeZone) + ') → ' +
+            event.date + ' · ' + event.time + ' (' + appointmentZoneLabel(event.timeZone) + ')'
+          : firstAppointmentStatus({ status: event.previousStatus }) + ' → ' + firstAppointmentStatus(event)}</p>
+        <time dateTime={event.changedAt} className="care-muted text-sm">
+          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: event.timeZone }).format(new Date(event.changedAt))}
+        </time>
+      </li>)}</ol>
+      <button type="button" className="care-button" onClick={() => dialog.current.close()}>Cerrar</button>
+    </dialog>
+  </>;
+}
 
 export function EpisodeAppointmentActions({ appointment, assignmentId, onChange, disabled }) {
-  const pending = useRef(null);
-  const mounted = useRef(false);
+  const writes = useAgendaWrites();
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-
-  async function submit(operation) {
-    if (pending.current || disabled) return;
-    const operationId = retry?.operation === operation ? retry.operationId : crypto.randomUUID();
-    pending.current = operationId;
-    setBusy(true);
+  const key = assignmentId + '/' + appointment.id;
+  const pending = writes?.attempts.some(attempt => attempt.key === key);
+  const path = '/admissions/consultations/' + assignmentId;
+  const unready = disabled || pending || !writes;
+  async function submit(operation, input = {}) {
+    if (unready) return false;
     setError('');
     try {
-      await apiRequest('/admissions/consultations/' + assignmentId + '/' + operation, {
-        method: 'POST',
-        body: JSON.stringify({ appointmentId: appointment.id, operationId, confirmed: true }),
-      });
+      const payload = { ...input, appointmentId: appointment.id };
+      if (['reschedule', 'no-show', 'correct-attendance'].includes(operation)) payload.expectedRevision = appointment.scheduleRevision;
+      const result = await writes.send(key, path + '/' + operation, payload);
+      if (!result) return false;
     } catch (failure) {
-      if (!mounted.current) return;
-      const uncertain = !failure.status || failure.status >= 500;
-      setRetry(uncertain ? { operation, operationId } : null);
-      setError(uncertain ? 'El resultado está por confirmar. Puedes verificarlo con la misma solicitud.' : failure.message);
-      try {
-        if ([401, 403, 404, 409].includes(failure.status)) await onChange?.();
-      } finally {
-        pending.current = null;
-        if (mounted.current) setBusy(false);
-      }
-      return;
+      setError(failure.agendaUncertain ? 'El resultado está por confirmar. Verifica la misma operación desde Agenda.' : failure.message);
+      if ([401, 403, 404, 409].includes(failure.status)) void onChange?.();
+      return failure.agendaUncertain;
     }
-    if (!mounted.current) return;
-    setRetry(null);
     try {
       await onChange?.();
     } catch {
-      if (mounted.current) setError('La cita se actualizó. Vuelve a consultar la agenda.');
-    } finally {
-      pending.current = null;
-      if (mounted.current) setBusy(false);
+      setError('La cita se actualizó. Vuelve a consultar la agenda.');
     }
+    return true;
   }
 
-  if (!appointment.canCancel && !appointment.canComplete && !retry && !error) return null;
+  if (!hasEpisodeAppointmentActions(appointment) && !error) return null;
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
-      {appointment.canComplete && !retry && <button type="button" className={secondary}
-        disabled={busy || disabled} onClick={() => void submit('complete')}>Completar cita</button>}
-      {appointment.canCancel && !retry && <SensitiveAction
+      {appointment.canComplete && <button type="button" className="care-button"
+        disabled={unready} onClick={() => void submit('complete')}>Completar cita</button>}
+      {appointment.canReschedule && <Reschedule appointment={appointment} path={path} submit={submit} disabled={unready} error={error} />}
+      {appointment.canMarkNoShow && <SensitiveAction label="Registrar inasistencia"
+        description="La cita quedará en el historial como inasistencia y no contará como sesión realizada."
+        disabled={unready} onConfirm={() => void submit('no-show')} />}
+      {appointment.canCorrect && <SensitiveAction label="Corregir asistencia"
+        description={'La cita quedará como ' + (appointment.status === 'no_show' ? 'completada' : 'inasistencia') + '. Se conservará el cambio en su historial.'}
+        disabled={unready} onConfirm={() => void submit('correct-attendance', { status: appointment.status === 'no_show' ? 'completed' : 'no_show' })} />}
+      {appointment.canCancel && <SensitiveAction
         label="Cancelar cita"
         description={`La cita del ${appointment.date} a las ${appointment.time} quedará en tu historial como cancelada y el horario se liberará.`}
-        disabled={busy || disabled} onConfirm={() => void submit('cancel')} />}
-      {retry && <button type="button" className={secondary} disabled={busy || disabled}
-        onClick={() => void submit(retry.operation)}>Confirmar resultado</button>}
+        disabled={unready} onConfirm={() => void submit('cancel')} />}
+      {appointment.hasAgendaHistory && <AgendaHistory path={path} appointment={appointment} />}
     </div>
-    {busy && <p role="status" className="text-sm text-slate-600">Verificando la cita…</p>}
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
   </div>;
 }

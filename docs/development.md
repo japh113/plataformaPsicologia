@@ -263,3 +263,23 @@ El editor conserva en memoria sus cambios y el intento de escritura mientras se 
 El intento se registra antes de iniciar el POST. Si su respuesta queda indeterminada, el profesional puede confirmar el resultado con el mismo identificador, contenido, referencias y revisión. La recuperación del acceso solo realiza lecturas. Si una revisión vigente cambió mientras se conservaban cambios locales, se usa la comparación de versiones del editor. El estado local se pierde al cerrar o recargar la página.
 
 La prueba [`care-editor-recovery-ui-review.cjs`](../scripts/care-editor-recovery-ui-review.cjs) usa una fixture ADR-019 nueva con `CONSULTATION_WORKSPACE_DEMO=true`. Ejecuta el script con Chromium y Playwright fijados en CI, desde la red del proyecto de la fixture, con `DEMO_API_PORT` y `REVIEW_FRONTEND_IP` del proyecto y un directorio de salida propio en `/evidence`. El resultado registra los casos y el número de eventos inesperados. [Reproducción sobre el HEAD auditado](evidence/correctivo-p2-42/reproduccion.json) · [Prueba del correctivo](evidence/correctivo-p2-42/recuperacion.json) · [Suspensión en escritorio](evidence/correctivo-p2-42/suspension-escritorio.png) · [Suspensión en móvil](evidence/correctivo-p2-42/suspension-movil.png)
+
+### Demo de Agenda — Bloque 1
+
+El wrapper verifica un proyecto nuevo con base ficticia en tmpfs, red de datos privada y PostgreSQL sin puerto publicado. Instala SQL 027 antes de preparar casos. La aplicación abre en loopback con un puerto dinámico.
+
+```bash
+FIRST_CONSULTATION_ENABLED=true CONSULTATION_AGENDA_DEMO=true bash scripts/clinical-episodes.sh admission-demo
+```
+
+1. Entra como `bp4@bilateral.invalid` con la contraseña impresa por el wrapper. Desde **Inicio**, abre **Agenda** y usa **Reservar por atención** para elegir una atención y consultar los turnos de 60 minutos.
+2. Abre una reserva futura desde Agenda o la ficha de bq5. **Reprogramar** conserva el registro y ofrece el nuevo turno. **Ver cambios** muestra la fecha y hora anteriores.
+3. En **Zona de Agenda**, prueba `UTC`. En la demo las reservas a las 11:00 de Los Ángeles quedan fuera de los bloques de 08:00 a 18:00 en UTC. Comprueba la advertencia, los conflictos y la conservación de la zona original. `America/Phoenix` conserva la cobertura de esas reservas.
+4. Busca la cita ficticia pendiente de hace dos días. Registra una inasistencia, filtra por ese estado y comprueba que **Ver cambios** conserva el registro. Usa **Corregir asistencia** para clasificarla como completada.
+5. Entra como `bq5@bilateral.invalid` y abre **Ver mis citas**. Comprueba la hora original y la del dispositivo cuando difieran, los filtros de estado, la cancelación propia y la navegación a **Mi atención**.
+
+El wrapper imprime el identificador para limpiar exclusivamente los recursos de esta demo. [Contrato](stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-1)
+
+La [revisión con Chromium](../scripts/agenda-block-one-ui-review.cjs) usa la imagen y dependencias fijadas en [CI](../scripts/ci/versions.json), desde la red privada de una demo nueva. Recibe `AGENDA_FRONTEND=http://frontend.localhost:5173`, `AGENDA_FRONTEND_IP` del contenedor, `AGENDA_API_ORIGIN` de la API loopback impresa por el wrapper y `AGENDA_API_TARGET=http://api:5000`. Monta el script y un directorio de salida escribible en `/review`. Monta las dependencias Playwright del repo en el contenedor y pásalas mediante `NODE_PATH`.
+
+[Agenda en escritorio](evidence/agenda-bloque-1/agenda-profesional.png) · [Agenda en móvil](evidence/agenda-bloque-1/agenda-paciente.png) · [Inicio profesional](evidence/agenda-bloque-1/inicio-profesional.png) · [Inicio paciente](evidence/agenda-bloque-1/inicio-paciente.png) · [Reprogramación](evidence/agenda-bloque-1/reprogramacion.png) · [Conflicto de cobertura](evidence/agenda-bloque-1/zona-conflicto.png) · [Resultado de Chromium](evidence/agenda-bloque-1/results.json)

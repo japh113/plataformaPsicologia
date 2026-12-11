@@ -958,3 +958,34 @@
   .care-appointments-table thead th:nth-child(3) { text-align: end; }
   .care-appointments-table td[data-actionable="true"] { grid-column: 2 / -1; padding-block-start: 0; }
 }
+
+.care-badge--absence {
+  color: #5e3b6b;
+  background: #eee6f3;
+  border-color: #d9c7e1;
+}
+
+.care-agenda-toolbar,
+.care-home-agenda {
+  min-width: 0;
+  padding: clamp(.9rem, 2.8vw, 1.6rem);
+}
+
+.care-agenda-toolbar {
+  display: flex;
+  flex-direction: column;
+}
+
+.care-home-agenda__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+}
+
+.care-agenda-row .care-button {
+  min-height: 2.75rem;
+}
+
+.care-agenda-row {
+  border-color: var(--care-line);
+}

@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CalendarDays } from 'lucide-react';
+import EpisodeBookingForm from './EpisodeBookingForm';
+import { agendaToday } from './episodeWorkspaceDates';
 import { useCareRead } from './useCareRead';
 import { useVisibleCareRefresh } from './useVisibleCareRefresh';
 import AppointmentsScreen from '../screens/AppointmentsScreen';
@@ -106,7 +108,7 @@ function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook
     booking={{ slotPicker, dateLabel: followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita', onDateChange: next => { if (next !== date) { setDate(next); setTime(''); } } }} />;
 }
 
-export default function FirstBooking({ date, setDate, busy, error, autoOpen, onAutoOpened, followUp = false, ...booking }) {
+export default function FirstBooking({ date, setDate, busy, error, autoOpen, onAutoOpened, followUp = false, assignmentId, agendaTimeZone, ...booking }) {
   const dialog = useRef(null);
   const trigger = useRef(null);
   const title = useId();
@@ -114,7 +116,7 @@ export default function FirstBooking({ date, setDate, busy, error, autoOpen, onA
   const [initialDate, setInitialDate] = useState(null);
 
   function open() {
-    const today = clinicClock.format(new Date());
+    const today = agendaTimeZone ? agendaToday(new Date(), agendaTimeZone) : clinicClock.format(new Date());
     const selectedDate = date || today;
     setDate(selectedDate);
     setInitialDate(selectedDate);
@@ -133,7 +135,7 @@ export default function FirstBooking({ date, setDate, busy, error, autoOpen, onA
       <CalendarDays size={18} aria-hidden="true" /> {heading}
     </button>
     <dialog ref={dialog} aria-labelledby={title}
-      className="care-dialog max-h-[94dvh] w-[min(65rem,calc(100%-1rem))] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 text-slate-900 shadow-xl backdrop:bg-slate-950/55"
+      className={'care-dialog max-h-[94dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-xl backdrop:bg-slate-950/55 ' + (agendaTimeZone ? 'w-[min(32rem,calc(100%-2rem))]' : 'w-[min(65rem,calc(100%-1rem))]')}
       onClose={() => { setInitialDate(null); trigger.current?.focus(); }}>
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white p-4 sm:px-6">
         <h3 id={title} className="text-lg font-bold">{heading}</h3>
@@ -142,7 +144,12 @@ export default function FirstBooking({ date, setDate, busy, error, autoOpen, onA
         </button>
       </header>
       <div className="p-3 sm:p-5">
-        {initialDate !== null && <BookingAgenda {...booking} initialDate={initialDate} date={date} setDate={setDate} busy={busy} error={error} followUp={followUp}
+        {initialDate !== null && agendaTimeZone && <>
+          <EpisodeBookingForm assignmentId={assignmentId} timeZone={agendaTimeZone} initialDate={initialDate} followUp={followUp} busy={busy}
+            onBook={async payload => { if (await booking.onBook(payload)) dialog.current?.close(); }} />
+          {error && <p role="alert" className="mt-3 text-sm text-rose-800">{error}</p>}
+        </>}
+        {initialDate !== null && !agendaTimeZone && <BookingAgenda {...booking} initialDate={initialDate} date={date} setDate={setDate} busy={busy} error={error} followUp={followUp}
         onBook={async payload => { if (await booking.onBook(payload)) dialog.current?.close(); }} />}
       </div>
     </dialog>

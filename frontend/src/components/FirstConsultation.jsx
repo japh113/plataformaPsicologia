@@ -1,6 +1,9 @@
 import { firstAppointmentStatus } from '../mappers/appointments';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import FirstBooking from './FirstBooking';
+import { useAgendaWrites } from './useAgendaWrites';
+import EpisodeBookingForm from './EpisodeBookingForm';
+import { appointmentZoneLabel } from './episodeWorkspaceDates';
 import EpisodeWorkspace from './EpisodeWorkspace';
 import SessionDocumentation from './SessionDocumentation';
 import { isTransientCareRead } from './careReadFailure';
@@ -54,6 +57,8 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   const generation = useRef(0);
   const checking = useRef(false);
   const bookingAttempt = useRef(null);
+  const agendaWrites = useAgendaWrites();
+  const bookingKey = 'book/' + assignmentId;
   const [uncertainBooking, setUncertainBooking] = useState(null);
   const path = '/admissions/consultations/' + assignmentId;
   const displayed = confirmationFor(detail, professional);
@@ -94,16 +99,21 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     setBusy(true);
     setError('');
     let saved = false;
-    if (operation === 'book' && (detail.windowed || Array.isArray(detail.appointments))) {
+    const sharedBooking = operation === 'book' && Boolean(detail.agendaTimeZone);
+    if (operation === 'book' && !sharedBooking && (detail.windowed || Array.isArray(detail.appointments))) {
       const key = JSON.stringify([detail.id, payload.date, payload.time]);
       if (bookingAttempt.current?.key !== key) bookingAttempt.current = { key, operationId: crypto.randomUUID() };
       payload = { ...payload, operationId: bookingAttempt.current.operationId };
     }
     try {
-      await apiRequest(path + '/' + operation, {
-        method: 'POST',
-        body: JSON.stringify({ ...payload, confirmed: true }),
-      });
+      if (sharedBooking) {
+        if (!await agendaWrites?.send(bookingKey, path + '/book', payload)) return;
+      } else {
+        await apiRequest(path + '/' + operation, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, confirmed: true }),
+        });
+      }
       if (current !== generation.current) return;
       saved = true;
       if (operation === 'book') {
@@ -124,7 +134,12 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
         void onRefresh?.(operation);
         return true;
       }
-      if (operation === 'book' && bookingAttempt.current && (!failure.status || failure.status >= 500)) {
+      if (sharedBooking && failure.agendaUncertain) {
+        setError('El resultado de la reserva está por confirmar.');
+        return true;
+      }
+      if (operation === 'book' && bookingAttempt.current && (!failure.status || failure.status >= 500 ||
+        (uncertainBooking && failure.status === 429))) {
         setUncertainBooking(payload);
         setError('El resultado de la reserva está por confirmar.');
         return;
@@ -207,10 +222,13 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
     await onRefresh?.('cancel');
   };
 
+  const bookingBusy = busy || agendaWrites?.attempts.some(attempt => attempt.key === bookingKey);
   const bookingPanel = (professional
-        ? contextual ? <FirstBooking date={date} time={time} setDate={setDate} setTime={setTime} busy={busy} overview={overview} followUp={followUp} windowed={detail?.windowed}
+        ? contextual ? <FirstBooking assignmentId={assignmentId} agendaTimeZone={detail.agendaTimeZone} date={date} time={time} setDate={setDate} setTime={setTime} busy={bookingBusy} overview={overview} followUp={followUp} windowed={detail?.windowed}
           onBook={payload => submit('book', payload)} error={error}
           autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
+        : detail.agendaTimeZone ? <EpisodeBookingForm assignmentId={assignmentId} timeZone={detail.agendaTimeZone}
+          onBook={payload => submit('book', payload)} followUp={followUp} busy={bookingBusy} />
         : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">{followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita'} <input className={field + ' mt-1 block w-full'} type="date" value={date} required onChange={event => setDate(event.target.value)} /></label>
@@ -290,7 +308,7 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
             <div className="space-y-1">
               <p className="font-semibold">{appointment.kind === 'first' ? 'Primera cita' : 'Cita de seguimiento'}</p>
-              <p className="text-sm">{appointment.date} · {appointment.time} · {appointment.durationMinutes} minutos · {firstAppointmentStatus(appointment)} · Hora de Los Ángeles</p>
+              <p className="text-sm">{appointment.date} · {appointment.time} · {appointment.durationMinutes} minutos · {firstAppointmentStatus(appointment)} · {appointmentZoneLabel(appointment.timeZone)}</p>
               {appointment.needsResolution && <p className="text-sm font-medium text-amber-800">Cita pendiente de resolución.</p>}
             </div>
             <EpisodeAppointmentActions appointment={appointment} assignmentId={assignmentId} disabled={busy} onChange={updateAgenda} />

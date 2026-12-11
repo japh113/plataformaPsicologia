@@ -1,3 +1,4 @@
+import { AgendaWritesProvider } from './components/AgendaWrites';
 import {publicCareRequestsEnabled, selectedProfessional} from './api/careRequests';
 import {usePublicCareRequests} from './utils/usePublicCareRequests';
 import PublicCareRequestNotice from './components/PublicCareRequestNotice';
@@ -1781,11 +1782,18 @@ export default function App({onRestrictedSession}) {
   const firstAppointments = unifiedScope && firstConsultationEnabled
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
+  const consolidatedAgenda = careOverview.consultations.agenda === true;
+  const dashboardAgenda = consolidatedAgenda ? {
+    rows: careOverview.consultations.data ?? [],
+    incomplete: firstAppointmentsUnknown,
+    scope: careOverview.calendarScope,
+    revision: careOverview.calendarRevision,
+  } : null;
   const refreshEpisodeAppointments = () => {
     careOverview.invalidateAppointments();
     if (episodeCalendar) {
       careOverview.invalidateContext();
-      return;
+      if (!consolidatedAgenda) return;
     }
     return careOverview.refreshAppointments(true);
   };
@@ -1926,6 +1934,8 @@ export default function App({onRestrictedSession}) {
       return (
         <DashboardScreen
           currentUser={currentUser}
+          episodeAgenda={dashboardAgenda}
+          onOpenCare={() => navigateFromMenu(isPsychologist ? 'my-patients' : 'my-care')}
           bilateralInvitationsEnabled={patientCare}
           directoryEnabled={directoryEnabled}
           patients={pacientes}
@@ -1935,7 +1945,7 @@ export default function App({onRestrictedSession}) {
           relationshipInvitePreview={relationshipInvitePreview}
           onOpenPatient={abrirNotas}
           onNewPatient={() => setMostrarModalNuevoPaciente(true)}
-          onViewAppointments={() => abrirAgenda(isPsychologist ? todayDate : '')}
+          onViewAppointments={date => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '')}
           onRetryFollowUp={refreshPatientFollowUp}
           onToggleTask={toggleTask}
           onRequestCareRelationship={handleRequestCareRelationship}
@@ -1977,6 +1987,10 @@ export default function App({onRestrictedSession}) {
           viewContext={appointmentsViewContext}
           firstAppointments={firstAppointments} firstAppointmentsUnknown={firstAppointmentsUnknown}
           episodeCalendar={episodeCalendar}
+          agendaSettings={consolidatedAgenda && isPsychologist ? {
+            options: dashboardAgenda.rows.filter(row => row.canBook && row.patientName),
+            incomplete: firstAppointmentsUnknown,
+          } : null}
           firstAppointmentsError={careOverview.consultations.error || (careOverview.consultations.incomplete ? 'Se alcanzó el límite de consulta.' : '')} onOpenFirstAppointment={openCareFromCalendar}
           onEpisodeAppointmentChange={refreshEpisodeAppointments}
           onOpenCareDirectory={firstAppointments !== null && isPsychologist ? () => navigateFromMenu('my-patients') : undefined}
@@ -2195,7 +2209,9 @@ export default function App({onRestrictedSession}) {
               </button>
             </section>
           )}
-          {renderMainContent()}
+          <AgendaWritesProvider key={appointmentScope} onReconciled={refreshEpisodeAppointments}>
+            {renderMainContent()}
+          </AgendaWritesProvider>
         </div>
       </main>
     </div>

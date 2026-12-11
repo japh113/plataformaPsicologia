@@ -2,7 +2,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { fingerprint } from '../src/modules/admission/admission.policy.js';
 
-export async function seedConsultationWorkspace(client, { professional, patient, episodeId, assignmentId, longHistory }) {
+export async function seedConsultationWorkspace(client, { professional, patient, episodeId, assignmentId, longHistory, agenda }) {
   const restricted = new pg.Client({ connectionString: process.env.ADMISSION_DATABASE_URL });
   await restricted.connect();
   try {
@@ -30,12 +30,38 @@ export async function seedConsultationWorkspace(client, { professional, patient,
       (d+5)::text AS next, (d+12)::text AS later FROM (SELECT
         (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date AS d) clock`);
     const first = (await client.query('SELECT ($1::date-$2::integer)::text AS d',[day,longHistory ? 1 : 90])).rows[0].d;
-    const slot = await run(professional, 'book', { date: first, time: longHistory ? '10:00' : '15:00' });
+    const { rows: [{ owner }] } = await client.query(`SELECT
+      proowner::regrole::text AS owner FROM pg_proc WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
+    let slot;
+    if (agenda) {
+      // The new booking contract requires a future start. Create past fictional
+      // data only as the isolated migration owner before the demo API starts.
+      const hour = longHistory ? '10:00' : '15:00';
+      await client.query('BEGIN');
+      try {
+        await client.query("SELECT set_config('role',$1,true)", [owner]);
+        const { rows: [{ id }] } = await client.query(`INSERT INTO public.consultation_appointments
+          (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+          VALUES ($1,$2,$3,$4,$5,'first','America/Los_Angeles',public.consultation_schedule_instant($4,$5)) RETURNING id`,
+        [episodeId, patient, professional, first, hour]);
+        slot = { appointmentId: id };
+        if (longHistory) {
+          await client.query(`INSERT INTO public.consultation_appointments
+            (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+            VALUES ($1,$2,$3,$4::date-2,'10:00','follow_up','America/Los_Angeles',
+              public.consultation_schedule_instant($4::date-2,time '10:00'))`, [episodeId,patient,professional,day]);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+    } else {
+      slot = await run(professional, 'book', { date: first, time: longHistory ? '10:00' : '15:00' });
+    }
     await run(professional, 'complete', { appointmentId: slot.appointmentId });
     if (!longHistory) return;
 
-    const { rows: [{ owner }] } = await client.query(`SELECT
-      proowner::regrole::text AS owner FROM pg_proc WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
     let sessions;
     await client.query('BEGIN');
     try {

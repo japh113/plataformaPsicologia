@@ -1,4 +1,5 @@
-const zone = 'America/Los_Angeles';
+export const legacyAgendaZone = 'America/Los_Angeles';
+const zone = legacyAgendaZone;
 const agendaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short' });
 const agendaClock = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const displayDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: 'UTC' });
@@ -14,8 +15,8 @@ export function agendaDate(date) {
   return displayDate.format(new Date(date + 'T00:00:00Z'));
 }
 
-export function elapsedSince(date, now = new Date()) {
-  const today = agendaDay.format(now);
+export function elapsedSince(date, now = new Date(), reference) {
+  const today = agendaToday(now, reference);
   const { amount, unit } = wholeCivilPeriods(date, today);
   if (unit === 'day' && amount <= 1) return amount === 1 ? 'ayer' : 'hoy';
   return relative.format(-amount, unit);
@@ -59,8 +60,28 @@ export function episodeStartDisplay(startedAt, now = new Date()) {
 const monthLabel = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonth = new Intl.DateTimeFormat('es-MX', { month: 'short', timeZone: 'UTC' });
 
-export function agendaToday(now = new Date()) {
-  return agendaDay.format(now);
+export function agendaToday(now = new Date(), reference) {
+  return reference && reference !== zone
+    ? new Intl.DateTimeFormat('sv-SE', { timeZone: reference, dateStyle: 'short' }).format(now)
+    : agendaDay.format(now);
+}
+
+export function appointmentZoneLabel(reference) {
+  return reference === legacyAgendaZone ? 'Hora de Los Ángeles' : reference || 'Zona sin confirmar';
+}
+
+export function appointmentLocalTime(appointment, localZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  if (!appointment.timeZone || !appointment.startsAt || !localZone) return null;
+  const starts = new Date(appointment.startsAt);
+  if (!Number.isFinite(starts.getTime())) return null;
+  try {
+    const options = { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' };
+    const here = new Intl.DateTimeFormat('es-MX', { ...options, timeZone: localZone }).format(starts);
+    const origin = new Intl.DateTimeFormat('es-MX', { ...options, timeZone: appointment.timeZone }).format(starts);
+    return here !== origin ? 'En tu dispositivo · ' + here + ' (' + localZone + ')' : null;
+  } catch {
+    return null;
+  }
 }
 
 export function agendaMonth(now = new Date()) {

@@ -79,6 +79,7 @@ export const apiRequest = async (path, options = {}) => {
     const errorMessage = responseBody?.message || 'No se pudo completar la solicitud.';
     const error = new Error([errorMessage, ...(Array.isArray(responseBody?.details) ? responseBody.details : [])].join(' '));
     error.status = response.status;
+    if (responseBody?.code === 'AGENDA_ZONE_COVERAGE') error.agendaConflicts = responseBody.data;
     error.details = Array.isArray(responseBody?.details) ? responseBody.details : [];
     error.retryAfter = Number(response.headers.get('Retry-After')) || 0;
     throw error;

@@ -21,10 +21,12 @@ const apiNames = [...source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"](.\/api\
   .flatMap(match => match[1].split(',').map(name => name.trim()).filter(Boolean));
 const apiUrl = stubUrl(apiNames.map(name => `export const ${name}=(...args)=>globalThis.${key}.api.${name}(...args);`).join('\n'));
 const emptyUrl = stubUrl('export {};');
+const agendaProviderUrl = stubUrl('export function AgendaWritesProvider({ children }) { return children; }');
 const requestFlagsUrl = stubUrl('export const publicCareRequestsEnabled = false, careProcessId = () => null, selectedProfessional = () => null;');
 const careFlagsUrl = stubUrl('export const firstConsultationEnabled = false, unifiedCareEnabled = false;');
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (context.parentURL === appUrl && specifier === './components/AgendaWrites') return { url: agendaProviderUrl, shortCircuit: true };
     if (context.parentURL === appUrl && specifier === './components/individualCareState') return { url: careFlagsUrl, shortCircuit: true };
     if (context.parentURL === appUrl && specifier === './api/careRequests' ||
         context.parentURL?.endsWith('/utils/usePublicCareRequests.js') && specifier === '../api/careRequests') {

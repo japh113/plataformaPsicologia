@@ -1,8 +1,12 @@
+import { agendaToday, appointmentLocalTime, appointmentZoneLabel } from '../components/episodeWorkspaceDates';
+import { useCareRead } from '../components/useCareRead';
+import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
+import { getFirstCalendarAppointments, shiftDateByDays } from '../mappers/appointments';
 import PatientFollowUpNotice from '../components/PatientFollowUpNotice';
 import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import { secondary } from '../components/professional/fields';
 import { getPatientFollowUpGroups } from '../utils/patientFollowUp';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, AlertCircle, ArrowRight, Bell, Calendar, CheckSquare, ClipboardList, FileText, User } from 'lucide-react';
 import { getRiskColor, sortPatientsByRisk } from '../utils/risk';
 import { getAppointmentDisplayStatus } from '../mappers/appointments';
@@ -205,8 +209,79 @@ const PatientCareRelationshipPanel = ({ relationships, bilateralInvitationsEnabl
   <ExistingRelationships relationships={relationships} patient bilateralInvitationsEnabled={bilateralInvitationsEnabled} />;
 const PsychologistCareRelationshipPanel = ({ relationships }) => <ExistingRelationships relationships={relationships} />;
 
+function EpisodeAgendaOnHome({ agenda, professional, onViewAppointments, onOpenCare }) {
+  const reference = agenda.rows.find(row => row.agendaTimeZone)?.agendaTimeZone;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const today = agendaToday(now, reference);
+  const calendar = useCareRead(professional ? '/admissions/consultations/calendar?' +
+    new URLSearchParams({ from: shiftDateByDays(today, -2), through: shiftDateByDays(today, 2) }) : null, null, JSON.stringify([agenda.scope, agenda.revision]));
+  useVisibleCareRefresh(() => calendar.reload(true), professional, 30_000);
+
+  const previews = getFirstCalendarAppointments(agenda.rows.map(row => ({
+    ...row, appointments: row.workspace?.nextAppointment ? [row.workspace.nextAppointment] : [],
+  })));
+  const next = previews.filter(item => Date.parse(item.episodeAppointment.startsAt) > now)
+    .sort((left, right) => Date.parse(left.episodeAppointment.startsAt) - Date.parse(right.episodeAppointment.startsAt));
+  const expired = next.length !== previews.length;
+  const todaySlots = getFirstCalendarAppointments(calendar.data).filter(item => {
+    const startsAt = Date.parse(item.episodeAppointment?.startsAt);
+    return item.estado !== 'cancelada' && Number.isFinite(startsAt) && agendaToday(new Date(startsAt), reference) === today;
+  });
+  const incomplete = agenda.incomplete || expired;
+  const pending = professional ? agenda.rows.reduce((count, row) => count + (row.workspace?.documentationPending ?? 0), 0) : 0;
+
+  return <section className="care-surface care-hero care-home-agenda mb-5" aria-labelledby="home-episode-agenda">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="home-episode-agenda">{professional ? 'Agenda de atención' : 'Tu próxima consulta'}</h2>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="care-button care-button--primary" onClick={() => onViewAppointments(professional ? today : '')}>
+          <Calendar size={17} aria-hidden="true" /> {professional ? 'Abrir Agenda' : 'Ver mis citas'}
+        </button>
+        <button type="button" className="care-button" onClick={onOpenCare}>{professional ? 'Ver atenciones' : 'Abrir Mi atención'}</button>
+      </div>
+    </div>
+    <div className={professional ? 'care-home-agenda__grid' : 'space-y-2'}>
+      {professional && <section className="care-card space-y-2" aria-label="Citas de hoy por atención">
+        <h3 className="font-semibold">Citas de hoy</h3>
+        {todaySlots.slice(0, 3).map(item => <p key={item.id} className="text-sm">
+          <strong>{item.hora24}</strong> · {item.patientName || item.title} · {item.statusLabel}{item.episodeAppointment.timeZone && item.episodeAppointment.timeZone !== reference &&
+            ' · ' + appointmentZoneLabel(item.episodeAppointment.timeZone)}
+        </p>)}
+        {todaySlots.length > 3 && <p className="care-muted text-sm">Consulta más citas en Agenda.</p>}
+        {calendar.error || calendar.incomplete ? <p role="status" className="text-sm">Hay citas de hoy por confirmar.</p>
+          : !calendar.data ? <p role="status" className="text-sm">Consultando las citas de hoy…</p>
+          : !todaySlots.length && <p className="care-muted text-sm">No hay citas de atención en esta fecha.</p>}
+      </section>}
+      <section className="care-card space-y-2" aria-label={professional ? 'Próximas consultas' : 'Consulta programada'}>
+        {professional && <h3 className="font-semibold">Próximas consultas</h3>}
+        {next.slice(0, professional ? 3 : 1).map(item => {
+          const slot = item.episodeAppointment;
+          const localTime = professional ? null : appointmentLocalTime(slot);
+          return <div key={item.id} className="space-y-1 text-sm">
+            <p className="font-semibold">{professional ? item.patientName || item.title : item.professionalName || item.title}</p>
+            <p>{formatAppointmentDay(item.fecha)} · {slot.time} · {appointmentZoneLabel(slot.timeZone)}</p>
+            {localTime && <p className="care-muted text-xs">{localTime}</p>}
+          </div>;
+        })}
+        {incomplete && <p role="status" className="care-muted text-sm">Hay consultas por confirmar.</p>}
+        {!next.length && !incomplete && <p className="care-muted text-sm">Sin próximas citas por atención.</p>}
+      </section>
+      {professional && <section className="care-card space-y-2" aria-label="Documentación pendiente">
+        <h3 className="font-semibold">Por documentar</h3>
+        <p className="text-sm">{agenda.incomplete ? (pending ? 'Al menos ' + pending : 'Por confirmar') : pending === 1 ? '1 sesión pendiente' : pending + ' sesiones pendientes'}</p>
+      </section>}
+    </div>
+  </section>;
+}
+
 export default function DashboardScreen({
   currentUser,
+  episodeAgenda,
+  onOpenCare,
   bilateralInvitationsEnabled = false,
   directoryEnabled = false,
   patients,
@@ -258,6 +333,16 @@ export default function DashboardScreen({
     ...(followUp.unassignedTasks.length ? [{ id: 'unassigned', tasks: followUp.unassignedTasks, title: 'Tareas sin consulta identificada' }] : []),
   ];
 
+  const episodePanel = episodeAgenda && <EpisodeAgendaOnHome agenda={episodeAgenda} professional={isPsychologist}
+    onViewAppointments={onViewAppointments} onOpenCare={onOpenCare} />;
+  const hasPreviousActivity = Boolean(patients.length || appointments.length || careRelationships.length || reminders.length);
+  if (episodePanel && !hasPreviousActivity) {
+    return <div className="space-y-5">
+      <h2 className="text-xl font-bold text-slate-900">Hola, {currentUser?.firstName}</h2>
+      {episodePanel}
+      {!isPsychologist && directoryEnabled && <PatientDirectoryLink prominent />}
+    </div>;
+  }
   if (!isPsychologist) {
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
@@ -268,7 +353,8 @@ export default function DashboardScreen({
           </div>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 md:p-6 shadow-sm">
+        {episodePanel}
+        {(!episodeAgenda || hasLegacyRelationship || directoryEnabled) && <div className="rounded-3xl border border-slate-200 bg-white p-5 md:p-6 shadow-sm">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <p className="text-xs uppercase tracking-[0.18em] text-indigo-600 font-black">Tu siguiente paso</p>
@@ -321,7 +407,7 @@ export default function DashboardScreen({
               )}
             </div>
           </div>
-        </div>
+        </div>}
 
         <div className="app-card-grid">
           {!hasLegacyRelationship && (
@@ -330,17 +416,17 @@ export default function DashboardScreen({
               <p className="mt-2 text-2xl font-bold text-indigo-700">Registrada</p>
             </div>
           )}
-          <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-gray-100 transition hover:shadow-md">
+          {(!episodeAgenda || hasLegacyRelationship) && <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-gray-100 transition hover:shadow-md">
             <div className="flex items-center justify-between">
-              <h3 className="text-gray-500 font-medium text-sm md:text-base">Proxima cita</h3>
+              <h3 className="text-gray-500 font-medium text-sm md:text-base">{episodeAgenda ? 'Próxima cita de agenda anterior' : 'Próxima cita'}</h3>
               <Calendar className="text-violet-500" size={24} />
             </div>
             <p className="mt-2 text-lg font-bold text-slate-900">{nextAppointment ? nextAppointment.hora : 'Sin cita'}</p>
-            <p className="mt-1 text-xs text-slate-500">{nextAppointment ? formatAppointmentDay(nextAppointment.fecha) : 'Aun no tienes una nueva fecha registrada'}</p>
-          </div>
+            <p className="mt-1 text-xs text-slate-500">{nextAppointment ? formatAppointmentDay(nextAppointment.fecha) : 'Aún no tienes una nueva fecha registrada'}</p>
+          </div>}
           <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-gray-100 transition hover:shadow-md">
             <div className="flex items-center justify-between">
-              <h3 className="text-gray-500 font-medium text-sm md:text-base">Tareas en proceso</h3>
+              <h3 className="text-gray-500 font-medium text-sm md:text-base">{episodeAgenda ? 'Tareas de seguimiento anterior' : 'Tareas en proceso'}</h3>
               <CheckSquare className="text-blue-500" size={24} />
             </div>
             <p className="text-2xl md:text-3xl font-bold mt-2">{pendingTasks}</p>
@@ -348,7 +434,7 @@ export default function DashboardScreen({
           </div>
           <div className="bg-slate-50 p-4 md:p-5 rounded-xl shadow-sm border border-slate-200 transition hover:shadow-md">
             <div className="flex items-center justify-between">
-              <h3 className="text-slate-600 font-medium text-sm md:text-base">Consultas realizadas</h3>
+              <h3 className="text-slate-600 font-medium text-sm md:text-base">{episodeAgenda ? 'Consultas de seguimiento anterior' : 'Consultas realizadas'}</h3>
               <FileText className="text-slate-500" size={24} />
             </div>
             <p className="text-2xl md:text-3xl font-bold text-slate-900 mt-2">{patientProfile?.seguimiento ? totalConsultations : '—'}</p>
@@ -552,17 +638,18 @@ export default function DashboardScreen({
         </div>
       )}
 
+      {episodePanel}
       <div className="app-card-grid">
         <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-gray-100 transition hover:shadow-md">
           <div className="flex items-center justify-between">
-            <h3 className="text-gray-500 font-medium text-sm md:text-base">Pacientes</h3>
+            <h3 className="text-gray-500 font-medium text-sm md:text-base">{episodeAgenda ? 'Pacientes de la agenda anterior' : 'Pacientes'}</h3>
             <User className="text-blue-500" size={24} />
           </div>
           <p className="text-2xl md:text-3xl font-bold mt-2">{patients.length}</p>
         </div>
         <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-gray-100 transition hover:shadow-md">
           <div className="flex items-center justify-between">
-            <h3 className="text-gray-500 font-medium text-sm md:text-base">Citas Hoy</h3>
+            <h3 className="text-gray-500 font-medium text-sm md:text-base">{episodeAgenda ? 'Citas de hoy de la agenda anterior' : 'Citas de hoy'}</h3>
             <Calendar className="text-purple-500" size={24} />
           </div>
           <p className="text-2xl md:text-3xl font-bold mt-2">{appointments.length}</p>
@@ -604,7 +691,7 @@ export default function DashboardScreen({
         <div className="space-y-6">
           <div className="bg-white p-4 md:p-6 rounded-xl shadow-sm border border-gray-100">
             <h2 className="text-lg md:text-xl font-bold mb-4 flex items-center">
-              <Calendar className="mr-2 text-indigo-500" /> Agenda de Hoy
+              <Calendar className="mr-2 text-indigo-500" /> {episodeAgenda ? 'Citas de hoy de agenda anterior' : 'Agenda de hoy'}
             </h2>
             <div className="space-y-4">
               {appointments.map((appointment) => {

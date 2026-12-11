@@ -635,6 +635,21 @@ La primera iteración llevaba a secciones dentro de una página y aplicaba la pa
 
 **Propuestas para evaluación posterior.** La consolidación de agenda evaluará la frecuencia terapéutica configurable de cada episodio, independiente de la recurrencia de reservas y de las sesiones realizadas. En 4.5 se evaluarán las fotografías opcionales y su relación con Mi cuenta, Configuración y apariencia. [Roadmap](roadmap.md#hito-4--continuidad-clínica-individual) · [Experiencia de los perfiles](roadmap.md#experiencia-de-los-perfiles)
 
+### Consolidación funcional de Agenda
+
+**Aprobadas por el propietario para el MVP individual.** El [contrato del bloque 1](../stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-1) registra su implementación en ensayo ficticio.
+
+| Decisión | Alcance aprobado |
+| --- | --- |
+| A. Reprogramación | El responsable modifica directamente una cita autorizada. Conserva el identificador y la historia. Confirma el destino y libera el turno anterior en la misma transacción. El paciente conserva su cancelación propia. Las solicitudes de reprogramación iniciadas por pacientes quedan para evaluación posterior. |
+| B. Recurrencias | El bloque 2 contempla series cada N semanas con fecha final, vista previa y confirmación conjunta. Se puede editar una ocurrencia o las futuras correspondientes. Un conflicto impide confirmar una serie parcial. La recurrencia mensual civil es independiente de la de cada cuatro semanas. |
+| C. Espera | El bloque 2 contempla lista manual por atención autorizada, con orden y prioridad explícitos. El primer lugar puede sugerirse y el profesional decide la asignación. Se exigen las precondiciones clínicas. |
+| D. Inasistencia | Resultado independiente de cancelación y sesión completada. Registro explícito del profesional y corrección controlada e histórica. Carece de efectos clínicos y económicos automáticos. |
+| E. Frecuencia terapéutica | El bloque 2 contempla frecuencia opcional por episodio, registrada por el responsable, visible para ambos actores y con historial. Se distingue de las recurrencias y las sesiones realizadas. |
+| F. Zona horaria | El titular configura una zona IANA. Tras una advertencia, los bloques y excepciones conservan sus fechas y horas civiles. Un cambio que deje citas sin cobertura se rechaza atómicamente y muestra los conflictos autorizados. Las citas conservan su instante y zona original. Se registra el actor y momento del cambio. El paciente puede ver una referencia local fiable. |
+| G. Inicio y Agenda | Inicio evoluciona como centro de trabajo por audiencia y Agenda como calendario operativo durante cada incremento funcional. La revisión integral y la retirada selectiva se coordinan con 4.5. |
+| H. Entrega | Este bloque cubre zona, disponibilidad, reprogramación, inasistencias y las superficies de Agenda e Inicio pertinentes. El segundo bloque requiere el cierre y evaluación del primero. |
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.
