@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { LockKeyhole, Sparkles, UserPlus2, UserRoundCheck } from 'lucide-react';
+import { LockKeyhole, UserPlus2, UserRoundCheck } from 'lucide-react';
+import PsicoPanelBrand from '../components/layout/PsicoPanelBrand';
 import InlineNotice from '../components/shared/InlineNotice';
 import {directoryEnabled} from '../api/directory';
 
@@ -529,15 +530,13 @@ export default function LoginScreen({
   const ActiveIcon = activeTabMeta.icon;
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(99,102,241,0.18),_transparent_35%),linear-gradient(135deg,_#f8fafc,_#eef2ff_45%,_#f8fafc)] flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-6xl grid lg:grid-cols-[1.15fr_0.95fr] gap-6">
-        <section className="hidden lg:flex flex-col justify-between rounded-[28px] bg-slate-900 text-white p-10 shadow-2xl">
+    <div className="app-login app-layout-inset min-h-screen flex items-center justify-center py-8">
+      <div className="app-layout-auth grid lg:grid-cols-[1.15fr_0.95fr] gap-6">
+        <section className="app-login-intro hidden lg:flex flex-col justify-between rounded-[28px] border border-slate-200 p-10 shadow-sm">
           <div>
-            <div className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium">
-              <Sparkles size={16} className="mr-2" /> PsicoPanel
-            </div>
+            <PsicoPanelBrand />
             <h1 className="mt-8 text-5xl font-black leading-tight">Acceso seguro para consulta, seguimiento y backoffice.</h1>
-            <p className="mt-5 max-w-xl text-base text-slate-300">
+            <p className="mt-5 max-w-xl text-base text-slate-700">
               Esta entrada ya soporta tres caminos: acceso existente, alta inmediata de paciente y solicitud profesional para psicologos.
             </p>
           </div>
@@ -547,11 +546,11 @@ export default function LoginScreen({
               <button
                 key={account.role}
                 onClick={() => handleUseDemo(account)}
-                className="rounded-2xl border border-white/10 bg-white/5 px-5 py-4 text-left transition hover:bg-white/10"
+                className="rounded-2xl border border-slate-200 bg-white/70 px-5 py-4 text-left transition hover:bg-white"
               >
-                <p className="text-sm font-semibold text-white">{account.role}</p>
-                <p className="mt-1 text-sm text-slate-300">{account.email}</p>
-                <p className="text-xs text-slate-400">Password demo: {account.password}</p>
+                <p className="text-sm font-semibold text-slate-950">{account.role}</p>
+                <p className="mt-1 text-sm text-slate-700">{account.email}</p>
+                <p className="text-xs text-slate-600">Password demo: {account.password}</p>
               </button>
             ))}
           </div>
@@ -559,6 +558,7 @@ export default function LoginScreen({
 
         <section className="rounded-[28px] bg-white shadow-xl border border-slate-200 p-6 md:p-8">
           <div className="mx-auto max-w-xl">
+            <PsicoPanelBrand className="mb-6 lg:hidden" />
             <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700">
               <ActiveIcon size={26} />
             </div>

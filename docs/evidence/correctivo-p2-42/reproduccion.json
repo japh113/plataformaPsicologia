@@ -1,0 +1,17 @@
+{
+  "head": "aac42dd2671278335d0193bc90fb9613eee79a3f",
+  "detalle": {
+    "editorDesmontado": true,
+    "textoPerdido": true
+  },
+  "contexto": {
+    "editorDesmontado": true,
+    "textoPerdido": true
+  },
+  "escritura": {
+    "servidorRespondio": 200,
+    "identidadEmitida": true,
+    "confirmacionPerdida": true
+  },
+  "eventosInesperados": 0
+}

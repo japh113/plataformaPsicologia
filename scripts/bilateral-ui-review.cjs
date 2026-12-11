@@ -46,8 +46,15 @@ async function assertContrast(locator, property, minimum) {
 async function verifyNavigation(page, width, label) {
   const mobile = width < 768;
   const brand = page.locator(mobile ? 'main > header' : 'aside');
-  assert.ok(await brand.getByText('PsicoPanel', { exact: true }).isVisible());
-  assert.ok(await brand.locator('svg.lucide-sparkles').isVisible());
+  const logo = brand.getByRole('img', { name: 'PsicoPanel', exact: true });
+  assert.equal(await logo.count(), 1);
+  assert.ok(await logo.isVisible());
+  assert.match(await logo.getAttribute('src'), /\/brand\/psicopanel\.svg$/);
+  assert.ok(await logo.evaluate(async image => {
+    await image.decode();
+    return image.naturalWidth > 0 && image.naturalHeight > 0;
+  }));
+  assert.equal(await brand.locator('svg.lucide-sparkles').count(), 0);
   assert.equal(await brand.getByText('P', { exact: true }).count(), 0);
 
   const nav = page.getByRole('navigation', { name: mobile ? 'Navegación móvil' : 'Navegación principal' });

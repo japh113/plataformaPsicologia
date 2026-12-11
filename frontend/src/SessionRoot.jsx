@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import App from './App';
 import {restrictedStatus} from './api/professional';
 import ProfessionalAccreditation from './screens/ProfessionalAccreditation';
+import PsicoPanelBrand from './components/layout/PsicoPanelBrand';
 import DirectoryScreen from './screens/DirectoryScreen';
 import {directoryEnabled} from './api/directory';
 const labels={pending_review:'Pendiente de revisión',rejected:'Solicitud rechazada',suspended:'Cuenta suspendida'};
@@ -11,7 +12,7 @@ function RestrictedStatus({token,onLogout}){
   if(data?.manualOnboarding)return <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-8 sm:py-10">
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <span className="font-bold tracking-tight text-slate-900">PsicoPanel</span>
+        <PsicoPanelBrand />
         <button className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 focus-visible:outline-indigo-700" onClick={onLogout}>Cerrar sesión</button>
       </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -24,7 +25,8 @@ function RestrictedStatus({token,onLogout}){
     </div>
   </main>;
   return <main className="min-h-screen bg-slate-50 p-8"><section className="mx-auto max-w-xl rounded-2xl bg-white p-8 shadow" aria-label="Estado profesional restringido">
-    <h1 className="text-2xl font-bold">Estado de tu cuenta profesional</h1>
+    <PsicoPanelBrand />
+    <h1 className="mt-5 text-2xl font-bold">Estado de tu cuenta profesional</h1>
     <p className="my-4">Este acceso permite consultar tu estado y los mensajes dirigidos a ti. Las funciones clínicas y la edición de perfil requieren una cuenta profesional activa.</p>
     {error?<p role="alert">{error}</p>:data?<><h2 className="font-semibold">{labels[data.status]}</h2>{data.messages.map(item=><p className="my-3 whitespace-pre-wrap" key={item.id}>{item.message}</p>)}</>:<p>Consultando estado…</p>}
     <button className="mt-6 rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={onLogout}>Cerrar sesión</button>

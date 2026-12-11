@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { chromium } = require('playwright');
+const { chromium, request } = require('playwright');
 
 const root = process.env.REVIEW_BASE;
 const results = [], events = [], screenshots = [];
@@ -14,7 +14,7 @@ const summary = (page, title) => page.locator('summary').filter({ hasText: title
 
 async function screenshot(id, page) {
   const file = 'screenshots/' + id + '.png';
-  const showcase = /^(?:0[1-8]|1[1-8])-/.test(id);
+  const showcase = /^(?:0[1-8]|1[1-8]|2[0-3])-/.test(id);
   const viewport = page.viewportSize();
   const main = page.getByRole('main');
   const scroll = await main.evaluate(node => ({ top: node.scrollTop, height: node.scrollHeight, width: node.scrollWidth, client: node.clientWidth }));
@@ -62,6 +62,10 @@ async function login(who, width) {
   page.on('pageerror', () => events.push({ scenario: current, type: 'pageerror', expected: false }));
   page.on('response', response => {
     if (response.status() >= 400) events.push({ scenario: current, type: 'http', status: response.status(), expected: expected.has(response.status()) });
+    if (response.status() === 429 && !expected.has(429)) {
+      const endpoint = new URL(response.url()).pathname.replace(/[a-f0-9-]{36}/g, ':id');
+      console.log('Unexpected 429', endpoint, response.headers()['retry-after'], response.headers()['ratelimit']);
+    }
   });
   await page.goto(root);
   await page.getByLabel(/correo/i).first().fill(who + '@bilateral.invalid');
@@ -82,16 +86,23 @@ async function bilateral(page, path, data) {
   }, { path, data });
 }
 
+async function openCareList(page, name) {
+  const back = button(page, 'Volver a ' + name);
+  if (await back.count()) await back.click();
+  else await button(nav(page, name === 'Mis pacientes'), name).click();
+}
+
 async function openProfessional() {
-  await button(nav(professional, true), 'Mis pacientes').click();
+  await openCareList(professional, 'Mis pacientes');
   await button(professional, 'Abrir atención de bq2').click();
   await heading(professional, 'bq2').waitFor();
 }
 
-async function openPatient() {
-  await button(nav(patient), 'Mi atención').click();
-  await button(patient, 'Ver atención').click();
-  await heading(patient, 'Profesional ficticio bp2').waitFor();
+async function openPatient(professionalName = 'Profesional ficticio bp2') {
+  await openCareList(patient, 'Mi atención');
+  const card = patient.getByRole('article').filter({ has: heading(patient, professionalName) });
+  await button(card, 'Ver atención').click();
+  await heading(patient, professionalName).waitFor();
 }
 
 async function confirmed(page, path, data) {
@@ -123,7 +134,11 @@ const focus = async page => {
 };
 const label = (page, text) => page.getByLabel(text, { exact: true });
 const statusBox = page => page.getByRole('region', { name: 'Estado de la primera consulta' });
-const selector = page => label(page, 'Selecciona la atención que quieres abrir');
+const appointmentRow = (scope, hour, status) => scope.locator('li').filter({
+  hasText: new RegExp(' · ' + hour + '.* · ' + status),
+});
+const tab = (page, name) => page.getByRole('tablist', { name: 'Secciones de esta atención' })
+  .getByRole('tab', { name, exact: true });
 
 function steps() {
   const acts = [];
@@ -149,12 +164,19 @@ function steps() {
   };
 }
 
-async function conclude(flow, hour, daysAgo, assignmentId) {
+async function conclude(flow, hour, daysAgo, { assignmentId, professionalName } = {}) {
   await focus(professional);
   if (current === 'CARE02') await screenshot('04-entrevista-recibida', professional);
+  const review = assignmentId && professional.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/admissions/consultations/' + assignmentId + '/care-review'
+      && response.request().method() === 'POST');
   await flow.click(professional, 'Confirmar entrevista para iniciar la atención');
+  if (review) assert.equal((await review).status(), 200);
   await professional.getByRole('heading', { name: 'Entrevista confirmada', exact: true }).waitFor();
   await focus(patient);
+  // CARE04 crosses a second agreement in another browser context. Open that
+  // agreement after the committed review instead of relying on focus polling.
+  if (professionalName) await openPatient(professionalName);
   await button(patient, 'Aceptar tratamiento').waitFor();
   if (current === 'CARE02') await screenshot('05-consentimiento-pendiente', patient);
   await flow.click(patient, 'Aceptar tratamiento');
@@ -169,7 +191,7 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
   await agenda.waitFor();
   if (current === 'CARE02') {
     await button(agenda, 'Volver a la ficha').click();
-    await heading(professional, 'Tratamiento iniciado').waitFor();
+    await heading(professional, 'Tratamiento activo').waitFor();
     await screenshot('06-tratamiento-iniciado', professional);
     await button(professional, 'Agendar primera cita').click();
   }
@@ -190,11 +212,12 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
     assert.equal(await slot.isChecked(), true);
   }
   await flow.click(professional, 'Reservar primera cita');
-  await statusBox(professional).getByText(new RegExp(hour + ' · 60 minutos · Pendiente')).waitFor();
+  await appointmentRow(statusBox(professional), hour, 'Pendiente').waitFor();
   await focus(patient);
-  await statusBox(patient).getByText(new RegExp(hour + ' · 60 minutos · Pendiente')).waitFor({ timeout: 24000 });
+  await appointmentRow(statusBox(patient), hour, 'Pendiente').waitFor({ timeout: 24000 });
   if (current === 'CARE02') {
     await screenshot('07-primera-cita', patient);
+    await tab(patient, 'Documentos').click();
     await summary(patient, /^Gestionar atención/).click();
     const withdrawal = button(patient, 'Retirar consentimiento de tratamiento');
     await withdrawal.waitFor();
@@ -206,9 +229,9 @@ async function conclude(flow, hour, daysAgo, assignmentId) {
     const dialog = patient.getByRole('dialog', { name: 'Retirar consentimiento de tratamiento' });
     await dialog.waitFor();
     await patient.keyboard.press('Escape');
-    assert.equal(await dialog.isVisible(), false);
+    await dialog.waitFor({ state: 'hidden' });
     await patient.waitForFunction(() => document.activeElement?.textContent === 'Retirar consentimiento de tratamiento');
-    await label(patient, 'Etapas completadas').waitFor();
+    assert.equal(await label(patient, 'Etapas completadas').count(), 0);
   }
   return consentId;
 }
@@ -256,7 +279,7 @@ async function main() {
       await button(patient, 'Revisar invitación').waitFor({ timeout: 1500 }).catch(() => {});
     }
     await summary(professional, /^Solicitudes registradas$/).waitFor();
-    assert.equal(await professional.getByRole('heading', { name: 'Mis Pacientes', exact: true }).count(), 1);
+    assert.equal(await professional.getByRole('heading', { name: 'Mis pacientes', exact: true }).count(), 1);
     assert.equal(await professional.getByText('Expedientes existentes', { exact: true }).count(), 0);
     await nav(patient).getByText('1 acción pendiente', { exact: true }).waitFor({ state: 'attached' });
     assert.equal(await patient.getByText('No tienes pendientes', { exact: true }).count(), 0);
@@ -280,28 +303,42 @@ async function main() {
     selectedPage = professional;
     const flow = steps();
     await button(nav(professional, true), 'Mis pacientes').click();
-    const linked = professional.getByRole('region', { name: 'Mis Pacientes' });
+    const linked = professional.getByRole('region', { name: 'Mis pacientes' });
     await focus(professional);
     await button(linked, 'Actualizar pacientes').click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
+    const legacy = summary(linked, /^Expedientes autorizados$/);
+    await legacy.click();
     const records = linked.getByRole('region', { name: 'Expedientes autorizados' });
     await records.getByRole('heading', { name: 'bq4', exact: true }).waitFor();
     await button(records, 'Expediente').click();
     await heading(professional, 'bq4').waitFor();
     await button(professional, 'Volver').click();
-    await button(linked, 'Preatención').click();
+    await button(linked, 'Opciones de estado de atención').click();
+    await linked.getByRole('menuitemradio', { name: 'Preatención', exact: true }).click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
-    await button(linked, 'En tratamiento').click();
+    await button(linked, 'Por documentar').click();
     await linked.getByText('No hay atenciones para esta selección.').waitFor();
-    await button(linked, 'Todos').click();
+    const chips = linked.getByRole('list', { name: 'Filtros activos' });
+    assert.equal(await chips.getByRole('button').count(), 2);
+    await button(chips, 'Quitar filtro Por documentar').click();
+    await linked.getByText('Siguiente paso', { exact: true }).waitFor();
+    await button(linked, 'Opciones de estado de atención').click();
+    await linked.getByRole('menuitemradio', { name: 'En tratamiento', exact: true }).click();
+    await linked.getByText('No hay atenciones para esta selección.').waitFor();
+    await button(linked, 'Quitar filtro En tratamiento').click();
     const listPath = '**/api/admissions';
     await professional.route(listPath, route => route.fulfill({
       status: 403, headers: { 'access-control-allow-origin': '*' }, json: { message: 'Consulta ficticia no autorizada' },
     }));
     await button(linked, 'Actualizar pacientes').click();
     await linked.getByText('Próxima acción por confirmar.', { exact: true }).waitFor();
+    assert.equal(await linked.getByText('Conteo por confirmar', { exact: true }).count(), 3);
     assert.equal(await linked.getByText('Siguiente paso', { exact: true }).count(), 0);
-    assert.equal(await records.getByRole('heading', { name: 'bq4', exact: true }).count(), 1);
+    await legacy.click();
+    const retainedRecord = records.getByRole('heading', { name: 'bq4', exact: true });
+    await retainedRecord.waitFor();
+    assert.equal(await retainedRecord.count(), 1);
     await professional.unroute(listPath);
     await button(linked, 'Actualizar pacientes').click();
     await linked.getByText('Siguiente paso', { exact: true }).waitFor();
@@ -393,13 +430,107 @@ async function main() {
 
   await scenario('CARE03', async () => {
     selectedPage = professional;
+    await tab(professional, 'Documentos').click();
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
+    await tab(professional, 'Resumen').click();
+    const completed = professional.waitForResponse(response => response.url().endsWith('/complete')
+      && response.request().method() === 'POST' && response.status() === 200);
     await button(professional, 'Completar cita').click();
-    await summary(professional, /^Nota profesional privada$/).click();
-    await professional.getByLabel('Nota profesional privada').fill('Original ficticio reservado CARE03');
-    await button(professional, 'Registrar nota privada').click();
-    await professional.getByText('Original ficticio reservado CARE03', { exact: true }).waitFor();
+    const completion = await completed;
+    const path = new URL(completion.url()).pathname.replace(/\/complete$/, '/save-session-draft');
+    const { appointmentId } = completion.request().postDataJSON();
+    const requests = [];
+    const countDocumentationRequests = request => {
+      const pathname = new URL(request.url()).pathname;
+      if (/\/(documentation|save-session-draft|finalize-session-note|add-session-addendum)$/.test(pathname)) {
+        requests.push(pathname.split('/').at(-1));
+      }
+    };
+    professional.on('request', countDocumentationRequests);
+    const overviewTab = tab(professional, 'Resumen');
+    const notesTab = tab(professional, 'Notas');
+    await overviewTab.focus();
+    await professional.keyboard.press('ArrowRight');
+    assert.equal(await notesTab.evaluate(node => node === document.activeElement), true);
+    assert.equal(await overviewTab.getAttribute('aria-selected'), 'true');
+    await professional.keyboard.press('Enter');
+    const notesPanel = professional.getByRole('tabpanel', { name: 'Notas' });
+    await notesPanel.waitFor();
+    assert.equal(await professional.getByRole('tabpanel').count(), 1);
+    assert.equal(await notesTab.getAttribute('aria-selected'), 'true');
+    assert.deepEqual(requests, []);
+    const period = notesPanel.getByRole('button', { name: /^Período / });
+    await period.press('ArrowDown');
+    const periodMenu = notesPanel.getByRole('listbox', { name: 'Período' });
+    const allPeriods = periodMenu.getByRole('option', { name: 'Todos los períodos', exact: true });
+    await allPeriods.waitFor();
+    assert.equal(await allPeriods.evaluate(node => node === document.activeElement), true);
+    await professional.keyboard.press('Escape');
+    await periodMenu.waitFor({ state: 'hidden' });
+    assert.equal(await period.evaluate(node => node === document.activeElement), true);
+    const month = notesPanel.locator('.care-note-group summary').first();
+    await month.waitFor();
+    if (await month.evaluate(node => node.parentElement.open)) await month.press('Enter');
+    await month.focus();
+    const group = await month.elementHandle();
+    try {
+      const history = await professional.waitForResponse(response => response.request().method() === 'GET'
+        && new URL(response.url()).pathname === path.replace(/\/save-session-draft$/, '/history'));
+      assert.equal(history.status(), 200);
+      assert.equal(await group.evaluate(node => node.isConnected && node === document.activeElement && !node.parentElement.open), true,
+        'CARE03: automatic revalidation preserves the document group and keyboard focus');
+    } finally {
+      await group.dispose();
+    }
+    await month.press('Enter');
+    await notesPanel.getByRole('button', { name: /^Documentar sesión del / }).click();
+    const editor = professional.getByRole('dialog', { name: 'Documentación de la sesión' });
+    const evolution = editor.getByLabel('Evolución del paciente');
+    await evolution.fill('Evolución ficticia reservada CARE03');
+    await professional.keyboard.press('Escape');
+    await heading(editor, '¿Cerrar la documentación?').waitFor();
+    await button(editor, 'Seguir en la documentación').click();
+    assert.equal(await evolution.inputValue(), 'Evolución ficticia reservada CARE03');
+    await screenshot('20-editor-escritorio', professional);
+    await button(editor, 'Guardar borrador').click();
+    await editor.getByText('Borrador guardado.').waitFor();
+    const token = await professional.evaluate(() => localStorage.getItem('psicopanel_auth_token'));
+    const competingClient = await request.newContext({
+      baseURL: 'http://api:5000', extraHTTPHeaders: { Authorization: 'Bearer ' + token },
+    });
+    try {
+      const simultaneous = await competingClient.post(path, { data: {
+        confirmed: true, operationId: randomUUID(), appointmentId, expectedRevision: 1,
+        fields: { evolution: 'Evolución ficticia reservada CARE03', interventions: 'Otro cliente', observations: '', plan: '' },
+      } });
+      assert.equal(simultaneous.status(), 200);
+    } finally {
+      await competingClient.dispose();
+    }
+    await editor.getByLabel('Plan de continuidad').fill('Plan ficticio local');
+    await button(editor, 'Guardar borrador').click();
+    await button(editor, 'Consultar versión vigente').click();
+    await editor.getByText('Otro cliente', { exact: true }).waitFor();
+    await button(editor, 'Usar versión vigente').click();
+    await editor.getByLabel('Plan de continuidad').fill('Plan revisado de continuidad');
+    await button(editor, 'Guardar borrador').click();
+    await editor.getByText('Borrador guardado.').waitFor();
+    await button(editor, 'Revisar y finalizar').click();
+    await button(editor, 'Finalizar esta revisión').click();
+    await heading(editor, 'Nota finalizada').waitFor();
+    await editor.getByLabel('Motivo', { exact: true }).fill('Precisión ficticia');
+    await editor.getByLabel('Corrección o ampliación').fill('Adenda ficticia reservada');
+    await button(editor, 'Incorporar adenda').click();
+    await heading(editor, 'Adendas').waitFor();
+    await editor.getByText('Adenda ficticia reservada', { exact: true }).waitFor();
+    assert.deepEqual(requests, [
+      'documentation', 'save-session-draft', 'save-session-draft', 'documentation', 'save-session-draft',
+      'finalize-session-note', 'documentation', 'add-session-addendum', 'documentation',
+    ]);
+    professional.off('request', countDocumentationRequests);
+    await screenshot('19-nota-finalizada-escritorio', professional);
+    await button(editor, 'Cerrar').click();
     const legacyAppointmentWrites = [];
     for (const page of [professional, patient]) {
       page.on('request', request => {
@@ -415,7 +546,7 @@ async function main() {
     await professional.getByText(new RegExp(bookedDay + ' · 10:00 · 60 minutos · Completada')).waitFor();
     await screenshot('12-agenda-psicologo', professional);
     await button(professional, 'Abrir ficha de atención').click();
-    await statusBox(professional).getByText(/10:00 · 60 minutos · Completada/).waitFor();
+    await appointmentRow(statusBox(professional), '10:00', 'Completada').waitFor();
     await button(professional, 'Volver a Agenda').click();
     assert.equal(await professional.locator('main input[type=date]').first().inputValue(), bookedDay);
     await openProfessional();
@@ -430,8 +561,8 @@ async function main() {
     await screenshot('13-mis-citas-paciente', patient);
     await button(patient, 'Abrir ficha de atención').click();
     const detail = statusBox(patient);
-    await detail.getByText(/10:00 · 60 minutos · Completada/).waitFor();
-    assert.doesNotMatch(await detail.innerText(), /Original ficticio reservado|Nota profesional privada/i);
+    await appointmentRow(detail, '10:00', 'Completada').waitFor();
+    assert.doesNotMatch(await detail.innerText(), /Evolución ficticia reservada|Adenda ficticia reservada|Nota finalizada|documentación pendiente/i);
     await button(patient, 'Volver a Mis citas').click();
     assert.equal(await patient.locator('main input[type=date]').first().inputValue(), bookedDay);
     assert.deepEqual(legacyAppointmentWrites, []);
@@ -554,37 +685,65 @@ async function main() {
       await clinician.context().close();
       await owner.context().close();
     }
-  });
+  }, [409]);
 
   await scenario('CARE04', async () => {
     selectedPage = professional;
+    await openProfessional();
+    await heading(professional, 'Tratamiento activo').waitFor();
+    assert.equal(await summary(professional, /^Preparar una nueva atención$/).count(), 0);
+    assert.equal(await button(professional, 'Enviar entrevista inicial').count(), 0);
+    await professional.context().close();
+    professional = await login('bp3', 1280);
+    selectedPage = professional;
     const flow = steps();
-    await summary(professional, /^Preparar una nueva atención$/).click();
+    const first = await bilateral(professional, '/professional-reference', { operationId: randomUUID() });
+    assert.equal(first.status, 200);
+    const recipient = await bilateral(patient, '/recipient-reference', {
+      operationId: randomUUID(), professionalReference: first.data.reference, confirmed: true,
+    });
+    assert.equal(recipient.status, 200);
+    const terms = (await bilateral(professional, '/terms')).data;
+    const issued = await bilateral(professional, '', {
+      operationId: randomUUID(), declared: true, proposed: true, recipientReference: recipient.data.reference,
+      email: 'bq2@bilateral.invalid', conditionsVersion: terms.conditionsVersion, conditionsHash: terms.conditionsHash,
+      declarationVersion: terms.declarationVersion,
+    });
+    assert.equal(issued.status, 202);
+    await openCareList(patient, 'Mi atención');
+    for (let attempt = 0; attempt < 8 && !(await button(patient, 'Revisar invitación').count()); attempt++) {
+      await button(patient, 'Actualizar seguimiento').click();
+      await button(patient, 'Revisar invitación').waitFor({ timeout: 1500 }).catch(() => {});
+    }
+    await button(patient, 'Revisar invitación').click();
+    await patient.getByLabel(/Acepto expresamente/).check();
+    await button(patient, 'Aceptar vinculación').click();
+    await heading(patient, 'Profesional ficticio bp3').waitFor();
+    await openProfessional();
     await flow.select(professional, 'Modalidad', 'directed');
     const started = professional.waitForResponse(response => response.url().endsWith('/admissions/care-start')
       && response.request().method() === 'POST' && response.status() === 200);
-    await flow.click(professional, 'Enviar entrevista para otra atención');
+    await flow.click(professional, 'Enviar entrevista inicial');
     directedInterview = (await (await started).json()).data;
-    await selector(professional).selectOption(directedInterview.episodeId);
 
-    await openPatient();
-    await selector(patient).selectOption(directedInterview.episodeId);
+    await openPatient('Profesional ficticio bp3');
     await assertAdmissionConsent(patient, directedInterview);
     await flow.click(patient, 'Aceptar entrevista con mi profesional');
     await focus(professional);
     await professional.locator('textarea').first().waitFor();
     for (const field of await professional.locator('textarea').all()) await field.fill('Declaración ficticia CARE04');
     await flow.click(professional, 'Registrar entrevista realizada');
-    const consentId = await conclude(flow, '11:00', 3, directedInterview.id);
+    const consentId = await conclude(flow, '11:00', 3, { assignmentId: directedInterview.id, professionalName: 'Profesional ficticio bp3' });
     assert.ok(typeof consentId === 'string' && consentId.length > 0);
     flow.assertCount(10);
+    await tab(professional, 'Documentos').click();
     await summary(professional, /^Ver entrevista inicial$/).click();
     await professional.getByText('Declaración ficticia CARE04', { exact: true }).first().waitFor();
 
     // Hold the authorized second interview while switching to the first.
     const target = await confirmed(patient, '/' + directedInterview.id);
     assert.equal(target.status, 200);
-    await selector(patient).selectOption(selfInterview.episodeId);
+    await openPatient();
     let delivered, entered;
     const enteredGate = new Promise(resolve => { entered = resolve; });
     const deliverGate = new Promise(resolve => { delivered = resolve; });
@@ -596,18 +755,21 @@ async function main() {
       await route.fulfill({ json: target.body, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
     });
     try {
-      await selector(patient).selectOption(directedInterview.episodeId);
+      await openPatient('Profesional ficticio bp3');
+      await tab(patient, 'Documentos').click();
       await summary(patient, /^Ver entrevista inicial$/).click();
       await timeout(enteredGate, 'No se inició la lectura del segundo episodio');
-      await selector(patient).selectOption(selfInterview.episodeId);
+      await openPatient();
     } finally {
       delivered();
       await patient.unrouteAll({ behavior: 'wait' });
     }
+    await tab(patient, 'Documentos').click();
     await summary(patient, /^Ver entrevista inicial$/).click();
     await patient.getByText('Texto exacto confirmado por el paciente', { exact: true }).waitFor();
     assert.equal(await patient.getByText(/Declaración ficticia CARE04/).count(), 0);
-    await selector(patient).selectOption(directedInterview.episodeId);
+    await openPatient('Profesional ficticio bp3');
+    await tab(patient, 'Documentos').click();
     await summary(patient, /^Gestionar atención/).click();
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await button(patient, 'Retirar consentimiento de entrevista').click();
@@ -634,8 +796,20 @@ async function main() {
     await button(nav(patient), 'Mi atención').click();
     await button(patient, 'Ver atención').click();
     await conclude(steps(), '09:00', 2);
+    for (const page of [professional, patient]) {
+      const metadata = page.locator('.care-hero__meta');
+      await metadata.getByText('Episodio actual', { exact: true }).waitFor();
+      await metadata.getByText('Individual', { exact: true }).waitFor();
+      await metadata.getByText(/^(Iniciado hoy|Menos de un día)$/).waitFor();
+      assert.equal(await metadata.locator('time[datetime]').count(), 1);
+      assert.equal(await button(page.locator('.care-hero'), 'Gestionar atención').count(), 0);
+      assert.ok(await metadata.locator('.care-hero__fact').evaluateAll(facts => facts.every(fact => {
+        const center = element => { const rect = element.getBoundingClientRect(); return rect.top + rect.height / 2; };
+        return Math.abs(center(fact.querySelector('svg')) - center(fact.querySelector('dl'))) <= 1;
+      })));
+    }
     await button(professional, 'Completar cita').click();
-    await statusBox(professional).getByText(/09:00 · 60 minutos · Completada/).waitFor();
+    await appointmentRow(statusBox(professional), '09:00', 'Completada').waitFor();
     const day = offset => new Date(Date.now() + offset*86400000).toISOString().slice(0,10);
     const reserve = async date => {
       await button(professional, 'Agendar cita de seguimiento').click();
@@ -644,14 +818,33 @@ async function main() {
       await dialog.locator('input[type=radio][value="11:00"]').press('Space');
       await button(dialog, 'Reservar cita de seguimiento').click();
       await dialog.waitFor({ state:'hidden' });
-      await professional.getByRole('region', { name:'Citas de este episodio' })
-        .getByText(new RegExp(date + ' · 11:00.*Pendiente')).waitFor();
+      await professional.getByRole('region', { name:'Próximas reservas' }).getByText(/ · 11:00$/).first().waitFor();
     };
     await reserve(day(7));
     await reserve(day(8));
-    assert.equal(await professional.getByRole('region', { name:'Citas de este episodio' }).getByText('Cita de seguimiento',{ exact:true }).count(),2);
+    assert.equal(await professional.getByRole('region', { name:'Próximas reservas' }).getByText('Cita de seguimiento · Pendiente',{ exact:true }).count(),2);
     await screenshot('17-continuidad-escritorio',professional);
+    await button(professional, 'Volver a Mis pacientes').click();
+    const professionalCard = professional.getByRole('article').filter({ has: heading(professional, 'bq5') });
+    await professionalCard.getByText('Última sesión', { exact: true }).waitFor();
+    await screenshot('21-mis-pacientes-escritorio', professional);
+    await button(professional, 'Abrir atención de bq5').click();
+    await statusBox(professional).getByText('Última sesión', { exact: true }).waitFor();
     selectedPage = patient;
+    await button(patient, 'Volver a Mi atención').click();
+    await patient.getByRole('article').getByText('Próxima consulta', { exact: true }).waitFor();
+    await screenshot('22-mi-atencion-movil', patient);
+    await button(patient, 'Ver atención').click();
+    await patient.emulateMedia({ reducedMotion: 'reduce' });
+    const documents = tab(patient, 'Documentos');
+    await documents.focus();
+    await patient.keyboard.press('Enter');
+    await patient.getByRole('tabpanel', { name: 'Documentos' }).waitFor();
+    assert.equal(await documents.evaluate(node => node === document.activeElement), true);
+    assert.equal(await documents.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration) <= 0.001), true);
+    assert.equal(await tab(patient, 'Notas').count(), 0);
+    assert.equal(await patient.getByText(/Última sesión|documentación pendiente|Documentar sesión/).count(), 0);
+    await screenshot('23-ficha-paciente-movil', patient);
     await button(nav(patient),'Mis citas').click();
     await patient.locator('main input[type=date]').first().fill(day(7));
     await button(patient,'Cancelar cita').click();

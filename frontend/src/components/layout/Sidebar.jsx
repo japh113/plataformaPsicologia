@@ -4,7 +4,7 @@ import PsicoPanelBrand from './PsicoPanelBrand';
 import PendingInvitationCount from './PendingInvitationCount';
 
 function NavButton({ active, onClick, children, disabled = false, label, describedBy }) {
-  const base = 'flex items-center w-full px-4 py-3 rounded-xl text-left transition-all';
+  const base = 'app-nav-button flex items-center w-full px-4 py-3 rounded-xl text-left';
 
   if (disabled) {
     return <div className={`${base} text-gray-400 bg-gray-50/80 cursor-not-allowed opacity-75`}>{children}</div>;
@@ -40,12 +40,12 @@ export default function Sidebar({ currentUser, onLogout, vistaActiva, setVistaAc
           : 'Paciente';
 
   return (
-    <aside className="w-64 shrink-0 bg-white border-r border-gray-200 hidden md:flex flex-col z-10 shadow-sm sticky top-0 h-screen">
+    <aside className="app-sidebar w-60 shrink-0 bg-white border-r border-gray-200 hidden md:flex flex-col z-10 shadow-sm sticky top-0 h-screen">
       <div className="p-6 border-b border-gray-100">
         <PsicoPanelBrand />
       </div>
 
-      <nav aria-label="Navegación principal" className="flex-1 space-y-2 overflow-y-auto p-4">
+      <nav aria-label="Navegación principal" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         <NavButton active={vistaActiva === 'dashboard'} onClick={() => setVistaActiva('dashboard')}>
           {careNav ? <House className="mr-3 shrink-0" size={20} aria-hidden="true" /> : <Calendar className="mr-3" size={20} />} {careNav ? 'Inicio' : primaryNavLabel}
         </NavButton>

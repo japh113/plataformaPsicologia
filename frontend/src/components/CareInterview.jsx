@@ -468,7 +468,7 @@ export default function CareInterview({ item, professional, completed, onChange,
 
 export function ActiveDocument({ id }) {
   const read = useCareRead('/admissions/consultations/' + id + '/interview');
-  useVisibleCareRefresh(() => read.reload());
+  useVisibleCareRefresh(() => { if (!read.loading) return read.reload(true); });
   if (!read.data) return <p role={read.error ? 'alert' : 'status'}>{read.error || 'Cargando entrevista…'}</p>;
   return <>
     <p>{read.data.authorName} · {new Date(read.data.recordedAt).toLocaleString('es-MX')}</p>

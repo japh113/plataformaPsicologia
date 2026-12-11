@@ -75,7 +75,12 @@ const canonical=value=>value&&typeof value==='object'?Array.isArray(value)?value
 export const fingerprint=(value,key)=>createHmac('sha256',key).update(JSON.stringify(canonical(value))).digest('hex');
 export function errorFor(error) {
   if (error.outcomeUncertain) return Object.assign(fail('El resultado está por confirmar. Reintenta la misma operación.',503), { code:'AGENDA_RESULT_UNKNOWN' });
-  const codes={consultation_slot_unavailable:[409,'El turno solicitado no está disponible.'],
+  if (error.message === 'admission_current_episode'
+    || (error.code === '23505' && error.constraint === 'clinical_episodes_current_individual_pair_idx')) {
+    return fail('Ya existe una atención individual vigente. Revisa la atención actual antes de iniciar otra.', 409);
+  }
+  const codes={consultation_document_conflict:[409,'La documentación cambió. Consulta la versión vigente antes de volver a guardar.'],
+    consultation_slot_unavailable:[409,'El turno solicitado no está disponible.'],
     consultation_invalid_time:[400,'La hora no existe o se repite en la zona de la agenda. Selecciona otra.'],
     consultation_future:[409,'La cita aún no se puede completar.'],admission_missing:[404,'Recurso no disponible.'],admission_session:[401,'Sesión no válida. Inicia sesión nuevamente.'],
     admission_preparation_choice:[409,'Elige cuál de las atenciones pendientes quieres continuar.'],

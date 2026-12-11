@@ -123,5 +123,10 @@
     "version": "025",
     "file": "025_individual_episode_agenda.sql",
     "sha256": "fd2ce07cd3b4e9afd229c35993a3ef071bdc00be7aca788de90fa74142c6fbaa"
+  },
+  {
+    "version": "026",
+    "file": "026_episode_session_documentation.sql",
+    "sha256": "d977bccbeb4cb781240ed846a159cd66d565b99d302513ffb01c460b5ef037c9"
   }
 ]

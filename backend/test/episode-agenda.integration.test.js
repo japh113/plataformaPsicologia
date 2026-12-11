@@ -13,6 +13,7 @@ import { bilateralFixture } from '../scripts/bilateral-sandbox.js';
 import { command as bilateral, processQueue, closeBilateral } from '../src/modules/bilateral/bilateral.service.js';
 import { command as admission, closeAdmission } from '../src/modules/admission/admission.service.js';
 import { conditionsVersion, conditionsText, sha256, declarationVersion } from '../src/modules/bilateral/bilateral.policy.js';
+import { contactDigest } from '../src/modules/auth/identity.service.js';
 import { migrate } from '../scripts/episode-migration.js';
 
 const actor = id => ({ id, sessionVersion: 0, sessionExpiresAt: Math.floor(Date.now() / 1000) + 3600 });
@@ -98,13 +99,14 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       });
       await processQueue();
       const invitation = (await bilateral(actor(pac), 'received')).find(item => item.id === receipt.receiptId);
+      assert.ok(invitation,'The fictional bilateral invitation must have been delivered');
       const { agreementId } = await bilateral(actor(pac), 'accept', {
         ...action(), expectedVersion: invitation.version, conditionsVersion, conditionsHash: invitation.conditionsHash,
       }, invitation.id);
       return { agreementId, receiptId: receipt.receiptId };
     }
-    async function prepare(psy, pac, directed = false) {
-      const { agreementId, receiptId } = await link(psy, pac);
+    async function prepare(psy, pac, directed = false, agreement) {
+      const { agreementId, receiptId } = agreement ?? await link(psy, pac);
       const { episodeId } = await admission(actor(psy), 'prepare', { ...action(), agreementId });
       const { id } = await admission(actor(psy), directed ? 'assign-directed' : 'assign', {
         ...action(), agreementId, episodeId, templateId: 'fictional-adult-v1',
@@ -513,6 +515,359 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal(retained.historicalOnly,true);
       assert.deepEqual(retained.appointments.map(slot=>slot.id),own.appointments.map(slot=>slot.id));
       assert.ok(retained.appointments.filter(slot=>resolved.includes(slot.id)).every(slot=>slot.status==='cancelled'));
+    });
+
+    await t.test('026 preserves originals and serializes private session documentation with bounded appointment reads', async () => {
+      const e = await prepare('bp1', 'bq5');
+      const other = await prepare('bp6', 'bq5');
+      await client.query(`INSERT INTO psychologist_availability_blocks(psychologist_user_id,weekday,start_time,end_time)
+        SELECT 'bp6',day,time '08:00',time '18:00' FROM generate_series(0,6) day`);
+      const acceptedBefore = await accept(e, await declare(e));
+      await expectOk(e.psy,e,'activate',{ consentId:acceptedBefore.consentId });
+      const originalId = await completed(e,'13:00');
+      await expectOk(e.psy,e,'note',{ appointmentId:originalId,content:'Original previo ficticio' });
+      const before = (await client.query('SELECT * FROM consultation_notes WHERE appointment_id=$1',[originalId])).rows[0];
+      const settings = { ...options, target: '026' };
+      assert.equal((await migrate(client,settings)).status,'applied');
+      assert.equal((await migrate(client,settings)).status,'already-applied');
+      assert.equal((await client.query('SELECT count(*)::int n FROM psicopanel_schema_migrations')).rows[0].n,26);
+      assert.deepEqual((await client.query("SELECT * FROM psicopanel_schema_migrations WHERE version<'026' ORDER BY version")).rows,ledger);
+      const target = '/admissions/consultations/' + e.id;
+      const noEpisodeMetadata = data => {
+        assert.equal(Object.hasOwn(data,'episodeStartedAt'),false);
+        assert.equal(Object.hasOwn(data,'episodeModality'),false);
+      };
+      for (const who of [other.psy,other.pac]) noEpisodeMetadata(await ownStatus(who,other));
+      const otherTreatment = await accept(other, await declare(other));
+      await expectOk(other.psy,other,'activate',{ consentId:otherTreatment.consentId });
+      const otherFirst = await completed(other,'15:00');
+      for (const episode of [e,other]) {
+        const { rows:[row] } = await client.query(
+          'SELECT started_at,modality FROM clinical_episodes WHERE id=$1',[episode.episodeId]);
+        for (const who of [episode.psy,episode.pac]) {
+          const detail = await ownStatus(who,episode);
+          assert.equal(new Date(detail.episodeStartedAt).toISOString(),row.started_at.toISOString());
+          assert.equal(detail.episodeModality,row.modality);
+        }
+      }
+      for (const who of [other.psy,'bq1','bil-support']) {
+        const denied = await http(who,target);
+        assert.equal(denied.status,404);
+        assert.doesNotMatch(JSON.stringify(denied.body),/episodeStartedAt|episodeModality/);
+      }
+      const doc = (id, who = e.psy, token) => http(who,target+'/documentation?appointmentId='+id,undefined,'GET',token);
+      const original = await doc(originalId);
+      assert.equal(original.status,200,JSON.stringify(original.body));
+      assert.equal(original.body.data.state,'original');
+      assert.equal(original.body.data.content,before.content);
+      assert.equal(original.body.data.provenance,before.provenance_version);
+      assert.equal((await consult(e.psy,e,'note',{appointmentId:originalId,content:'Segundo original'})).status,404);
+      const { rows:[{ name }] } = await client.query(`SELECT proowner::regrole::text AS name FROM pg_proc
+        WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
+      await client.query('BEGIN');
+      let sessionIds;
+      try {
+        await client.query("SELECT set_config('role',$1,true)",[name]);
+        const {rows} = await client.query(`INSERT INTO public.consultation_appointments
+          (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+          SELECT $1,$2,$3,$4::date-n,time '13:00','follow_up','America/Los_Angeles',
+            public.consultation_schedule_instant($4::date-n,time '13:00')
+          FROM generate_series(2,114) n RETURNING id,scheduled_date::text`, [e.episodeId,e.pac,e.psy,clock.past]);
+        sessionIds = rows.map(row=>row.id);
+        await client.query(`UPDATE public.consultation_appointments SET status='completed',
+          completed_at=clock_timestamp(),completed_by=professional_id WHERE id=ANY($1::uuid[])
+          AND scheduled_date<>$2::date-114`, [sessionIds,clock.past]);
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+      const [firstDraft, anotherDraft] = sessionIds;
+      const future = (await okBook(e,date(64),'10:00')).appointmentId;
+      const cancelled = (await okBook(e,date(63),'10:00')).appointmentId;
+      await expectOk(e.pac,e,'cancel',{appointmentId:cancelled});
+      const details = await ownStatus(e.psy,e);
+      assert.equal(details.workspace.nextAppointment.id,future);
+      assert.equal(details.workspace.lastSession.id,originalId);
+      assert.equal(details.workspace.documentationPending,112);
+      assert.equal(details.upcoming.appointments.length,1);
+      assert.equal(details.recent.appointments.length,4);
+      const professionalList = await http(e.psy,'/admissions/consultations');
+      assert.equal(professionalList.status,200,JSON.stringify(professionalList.body));
+      assert.deepEqual(professionalList.body.data.find(row=>row.id===e.id).workspace,details.workspace);
+      professionalList.body.data.forEach(noEpisodeMetadata);
+
+      const content = { evolution:'Cambios ficticios', interventions:'',observations:'',plan:'' };
+      const write = (op,id,expectedRevision,fields=content,operationId=randomUUID()) => consult(e.psy,e,op,{
+        appointmentId:id,expectedRevision,...(op==='add-session-addendum'?fields:{fields}),operationId,
+      });
+      const saved = (id,revision,fields=content,operationId) => write('save-session-draft',id,revision,fields,operationId);
+      const finalize = (id,revision,fields=content,operationId) => write('finalize-session-note',id,revision,fields,operationId);
+      assert.equal((await saved(originalId,0)).status,409);
+      for (const id of [future,cancelled,sessionIds.at(-1),first]) assert.equal((await saved(id,0)).status,404);
+      for (const who of [other.psy,'bq1',e.pac,'bil-support']) assert.equal((await doc(firstDraft,who)).status,404);
+      const empty = { evolution:'',interventions:'',observations:'  ',plan:'' };
+      assert.equal((await saved(sessionIds[3],0,empty)).status,200);
+      assert.equal((await finalize(sessionIds[3],1,empty)).status,400);
+      const createPair = await Promise.all([saved(firstDraft,0), saved(firstDraft,0)]);
+      assert.deepEqual(createPair.map(r=>r.status).sort(),[200,409],JSON.stringify(createPair));
+      assert.equal((await doc(firstDraft)).body.data.revision,1);
+      const conflicting = { ...content, observations:'Observación de otro cliente' };
+      const savePair = await Promise.all([saved(firstDraft,1),saved(firstDraft,1,conflicting)]);
+      assert.deepEqual(savePair.map(r=>r.status).sort(),[200,409]);
+      const draft = (await doc(firstDraft)).body.data;
+      assert.equal(draft.revision,2);
+      assert.equal((await finalize(firstDraft,2,{...content,plan:'Faltó guardar'})).status,409);
+      const finish = await Promise.all([finalize(firstDraft,2,draft.fields),finalize(firstDraft,2,draft.fields)]);
+      assert.deepEqual(finish.map(r=>r.status).sort(),[200,409]);
+      const frozen = (await doc(firstDraft)).body.data;
+      assert.equal(frozen.state,'finalized');
+      assert.equal(frozen.revision,3);
+      assert.deepEqual(frozen.fields,draft.fields);
+      assert.equal((await saved(firstDraft,3)).status,409);
+      await assert.rejects(restricted.query('UPDATE consultation_session_notes SET fields=fields'),{code:'42501'});
+      await assert.rejects(client.query('UPDATE consultation_session_notes SET fields=fields'),{message:'admission_immutable'});
+
+      const addition = {reason:'Corrección ficticia',content:'Nueva evidencia'};
+      const operationId = randomUUID();
+      const add = (operation, data=addition) => write('add-session-addendum',firstDraft,3,data,operation);
+      const additions = await Promise.all([add(operationId),add(randomUUID())]);
+      assert.deepEqual(additions.map(result=>result.status),[200,200]);
+      assert.deepEqual((await add(operationId)).body.data,additions[0].body.data);
+      assert.equal((await add(operationId,{...addition,content:'Texto distinto'})).status,409);
+      const assembled = (await doc(firstDraft)).body.data;
+      assert.deepEqual(assembled.fields,frozen.fields);
+      assert.equal(assembled.addenda.length,2);
+      assert.ok(assembled.addenda.every(item=>item.authorId===e.psy && Date.parse(item.recordedAt)));
+      await assert.rejects(restricted.query('DELETE FROM consultation_note_addenda'),{code:'42501'});
+      await assert.rejects(client.query('DELETE FROM consultation_note_addenda'),{message:'admission_immutable'});
+
+      const orphanOperation = randomUUID();
+      const originalQuery=pg.Client.prototype.query;
+      let lost=false;
+      pg.Client.prototype.query=async function(query,...args) {
+        if (!lost && this.connectionParameters.application_name==='psicopanel-admission-isolated' && query==='COMMIT') {
+          lost=true;
+          await originalQuery.call(this,query,...args);
+          throw Object.assign(new Error('Synthetic lost COMMIT acknowledgement'),{ code:'ECONNRESET' });
+        }
+        return originalQuery.call(this,query,...args);
+      };
+      try {
+        const uncertain=await saved(anotherDraft,0,content,orphanOperation);
+        assert.equal(uncertain.status,503);
+        assert.equal(uncertain.body.code,'AGENDA_RESULT_UNKNOWN');
+      } finally {
+        pg.Client.prototype.query=originalQuery;
+      }
+      assert.equal((await saved(anotherDraft,0,content,orphanOperation)).body.data.revision,1);
+      const race = await Promise.all([saved(anotherDraft,1,conflicting),finalize(anotherDraft,1)]);
+      assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+
+      const seen = [];
+      let next;
+      do {
+        const query = new URLSearchParams({limit:'25',status:'completed', ...(next ?? {})});
+        const page = await http(e.psy,target+'/history?'+query);
+        assert.equal(page.status,200,JSON.stringify(page.body));
+        assert.ok(page.body.data.appointments.length<=25);
+        seen.push(...page.body.data.appointments);
+        next=page.body.data.nextCursor;
+      } while(next);
+      assert.equal(seen.length,113);
+      assert.equal(new Set(seen.map(slot=>slot.id)).size,113);
+      assert.deepEqual(seen.map(slot=>slot.startsAt),seen.map(slot=>slot.startsAt).sort().reverse());
+      assert.equal(seen.find(slot=>slot.id===firstDraft).documentation,'finalized');
+      assert.doesNotMatch(JSON.stringify(seen),/Cambios ficticios|Nueva evidencia|Original previo ficticio/);
+      const filter = await http(e.psy,target+'/history?documentation=finalized');
+      assert.ok(filter.body.data.appointments.some(slot=>slot.id===firstDraft));
+      assert.equal((await http(e.psy,target+'/history?limit=26')).status,400);
+      assert.equal((await http(e.pac,target+'/history?documentation=finalized')).status,404);
+      const retained = await http(e.pac,target+'/history?limit=25');
+      assert.equal(retained.status,200,JSON.stringify(retained.body));
+      const window = new URLSearchParams({from:date(63),through:date(64)});
+      const publicCalendar=await http(e.pac,'/admissions/consultations/calendar?'+window);
+      assert.equal(publicCalendar.status,200,JSON.stringify(publicCalendar.body));
+      assert.deepEqual(publicCalendar.body.data.find(row=>row.id===e.id).appointments.map(slot=>slot.id),[cancelled,future]);
+      for (const path of [target,target+'/history','/admissions/consultations','/admissions/consultations/calendar?'+window]) {
+        const response=await http(e.pac,path);
+        assert.equal(response.status,200);
+        assert.doesNotMatch(JSON.stringify(response.body),/documentation|finalized|draft|addenda|Campos ficticios|Original previo ficticio/);
+        if (path !== target) assert.doesNotMatch(JSON.stringify(response.body),/episodeStartedAt|episodeModality/);
+      }
+
+      const revoke = () => consult(e.psy,e,'revoke-admission',{assignmentVersion:details.admissionVersion});
+      await barrier.query('BEGIN');
+      await barrier.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[e.psy]);
+      let revocation, writing;
+      try {
+        revocation = revoke();
+        await waitForBlocked(1);
+        writing = saved(sessionIds[2],0);
+        await waitForBlocked(2);
+      } finally {
+        await barrier.query('ROLLBACK');
+        await Promise.allSettled([revocation,writing]);
+      }
+      assert.deepEqual([(await revocation).status,(await writing).status],[200,404]);
+      const resolution = await ownStatus(e.psy,e);
+      assert.equal(resolution.resolutionOnly,true);
+      assert.deepEqual(resolution.appointments.map(slot=>slot.id),[future]);
+      assert.equal(Object.hasOwn(resolution,'workspace'),false);
+      noEpisodeMetadata(resolution);
+      const patientRevoked = await http(e.pac,target);
+      assert.ok([200,404].includes(patientRevoked.status));
+      if (patientRevoked.status===200) assert.equal(patientRevoked.body.data.status,'withdrawn');
+      assert.doesNotMatch(JSON.stringify(patientRevoked.body),/episodeStartedAt|episodeModality/);
+      const patientRetained = await http(e.pac,target+'/history');
+      assert.equal(patientRetained.status,200);
+      assert.ok(patientRetained.body.data.appointments.length>0);
+      assert.doesNotMatch(JSON.stringify(patientRetained.body),/episodeStartedAt|episodeModality/);
+      assert.equal((await http(e.psy,target+'/history')).status,404);
+      assert.equal((await doc(firstDraft)).status,404);
+      assert.equal((await add(operationId)).status,404);
+      const after = (await client.query('SELECT * FROM consultation_notes WHERE appointment_id=$1',[originalId])).rows[0];
+      assert.deepEqual(after,before);
+      const { rows:[{ session_version: sv }] } = await client.query(
+        'UPDATE users SET session_version=session_version+1 WHERE id=$1 RETURNING session_version',[e.psy]);
+      assert.equal(sv,1);
+      assert.equal((await doc(firstDraft)).status,401);
+      // Another authorized episode still has its own, never documented first
+      // session. Hold the lifecycle write while a valid JWT starts a note.
+      const freshToken = async () => {
+        const { rows: [{ session_version: sv }] } = await client.query('SELECT session_version FROM users WHERE id=$1',[other.psy]);
+        return jwt.sign({sub:other.psy,sv},env.jwtSecret,{expiresIn:'1h'});
+      };
+      let token = await freshToken();
+      const writeOther = () => consult(other.psy,other,'save-session-draft',{
+        appointmentId:otherFirst,expectedRevision:0,fields:content,operationId:randomUUID(),
+      },token);
+      await barrier.query('BEGIN');
+      let duringSuspension;
+      try {
+        await barrier.query("UPDATE psychologist_profiles SET approval_status='suspended' WHERE user_id=$1",[other.psy]);
+        duringSuspension = writeOther();
+        await waitForBlocked(1);
+        await barrier.query('COMMIT');
+      } catch (error) {
+        await barrier.query('ROLLBACK');
+        throw error;
+      }
+      assert.ok([401,403,404].includes((await duringSuspension).status));
+      await client.query("UPDATE psychologist_profiles SET approval_status='active' WHERE user_id=$1",[other.psy]);
+      token = await freshToken();
+      const unlink = () => http(other.pac,'/bilateral-invitations/'+other.agreementId+'/unlink',{ ...action(),expectedVersion:1 });
+      const [unlinked, denied] = await ordered(unlink,writeOther);
+      assert.deepEqual([unlinked.status,denied.status],[200,404]);
+      assert.equal((await client.query('SELECT 1 FROM consultation_session_notes WHERE appointment_id=$1',[otherFirst])).rowCount,0);
+    });
+
+    await t.test('026 reserves the canonical individual pair through concurrent activation and loss of consent', async () => {
+      const psy = 'bp11', otherProfessional = 'bp12', pac = 'bq12';
+      const agreement = await link(psy,pac);
+      const samePair = [await prepare(psy,pac,false,agreement),await prepare(psy,pac,true,agreement)];
+      const independent = await prepare(otherProfessional,pac);
+      const preparationRequest = { ...action(), agreementId:agreement.agreementId };
+      const unassigned = await admission(actor(psy),'prepare',preparationRequest);
+      const consentId = [];
+      for (const episode of [...samePair,independent]) {
+        const terms = await declare(episode);
+        assert.equal((await consult(episode.psy,episode,'activate',{ consentId:randomUUID() })).status,409);
+        const accepted = await accept(episode,terms);
+        consentId.push(accepted.consentId);
+      }
+      const activate = index => consult(psy,samePair[index],'activate',{ consentId:consentId[index] });
+      await barrier.query('BEGIN');
+      await barrier.query('SELECT id FROM public.patients WHERE id=$1 FOR UPDATE',[pac]);
+      const racing = [];
+      try {
+        racing.push(activate(0));
+        await waitForBlocked(1);
+        racing.push(activate(1));
+        await waitForBlocked(2);
+      } finally {
+        await barrier.query('ROLLBACK');
+        await Promise.allSettled(racing);
+      }
+      const results = await Promise.all(racing);
+      assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+      const winner = results.findIndex(result=>result.status===200);
+      const blocked = 1-winner;
+      const current = samePair[winner], other = samePair[blocked];
+      const conflict = { success:false, message:'Ya existe una atención individual vigente. Revisa la atención actual antes de iniciar otra.' };
+      assert.deepEqual(results[blocked].body,conflict);
+      assert.deepEqual(await activate(winner),results[winner]);
+      assert.deepEqual((await activate(blocked)).body,conflict);
+      assert.equal((await consult(pac,other,'activate',{ consentId:consentId[blocked] })).status,404);
+      assert.equal((await consult(otherProfessional,other,'activate',{ consentId:consentId[blocked] })).status,404);
+      assert.equal((await ownStatus(psy,other)).canActivate,false);
+      assert.equal(Object.hasOwn(await ownStatus(pac,other),'canActivate'),false);
+      await expectOk(otherProfessional,independent,'activate',{ consentId:consentId[2] });
+
+      const pairSnapshot = () => client.query(`SELECT e.id::text AS id,e.status,
+        (SELECT count(*)::int FROM consultation_activations a WHERE a.episode_id=e.id) AS activations,
+        (SELECT count(*)::int FROM clinical_episode_history h WHERE h.episode_id=e.id) AS history
+        FROM clinical_episodes e WHERE e.participant_one_id=$1 AND e.psychologist_user_id=$2 ORDER BY e.id`,[pac,psy]);
+      const original = (await pairSnapshot()).rows;
+      assert.deepEqual(original.map(row=>[row.status,row.activations,row.history]).sort(),
+        [['active',1,1],['prepared',0,0],['prepared',0,0]]);
+      assert.deepEqual(await admission(actor(psy),'prepare',preparationRequest),unassigned);
+      for (const [op,payload] of [
+        ['prepare',{}],
+        ['assign',{ episodeId:unassigned.episodeId,templateId:'fictional-adult-v1' }],
+        ['assign-directed',{ episodeId:unassigned.episodeId,templateId:'fictional-adult-v1' }],
+      ]) {
+        const response = await http(psy,'/admissions/'+op,{ ...action(),agreementId:agreement.agreementId,...payload });
+        assert.deepEqual(response,{ status:409,body:conflict });
+      }
+      assert.deepEqual((await pairSnapshot()).rows,original);
+      assert.equal((await client.query('SELECT 1 FROM admission_assignments WHERE episode_id=$1',[unassigned.episodeId])).rowCount,0);
+
+      // Temporarily represent a paused row inside a rolled-back technical fixture.
+      // The deployed 018 lifecycle trigger and CHECK still refuse pause writes.
+      await client.query('BEGIN');
+      try {
+        await client.query('ALTER TABLE public.clinical_episodes DROP CONSTRAINT clinical_episodes_first_consultation_check');
+        await client.query('ALTER TABLE public.clinical_episodes DISABLE TRIGGER enforce_clinical_episode_identity');
+        await client.query("UPDATE public.clinical_episodes SET status='paused' WHERE id=$1",[current.episodeId]);
+        await client.query('SAVEPOINT enforce_index');
+        try {
+          await assert.rejects(client.query("UPDATE public.clinical_episodes SET status='active',started_at=clock_timestamp() WHERE id=$1",[other.episodeId]),
+            { code:'23505',constraint:'clinical_episodes_current_individual_pair_idx' });
+        } finally { await client.query('ROLLBACK TO SAVEPOINT enforce_index'); }
+        await client.query('ALTER TABLE public.clinical_episodes ENABLE TRIGGER enforce_clinical_episode_identity');
+        const payload = { id:other.id,consentId:consentId[blocked],confirmed:true,sessionExpiresAt:actor(psy).sessionExpiresAt,
+          emailDigest:contactDigest('email',pac+'@bilateral.invalid'),phoneDigest:contactDigest('sms','+5255000000012') };
+        await assert.rejects(client.query("SELECT public.admission_consultation($1,0,'activate',$2::jsonb)",[psy,JSON.stringify(payload)]),
+          { message:'admission_current_episode' });
+      } finally { await client.query('ROLLBACK'); }
+      assert.deepEqual((await pairSnapshot()).rows,original);
+
+      await expectOk(pac,current,'withdraw',{ consentId:consentId[winner] });
+      assert.equal((await activate(winner)).status,409);
+      assert.deepEqual((await activate(blocked)).body,conflict);
+      await expectOk(psy,current,'revoke-admission',{ assignmentVersion:(await ownStatus(pac,current)).admissionVersion });
+      const previousLink = await http(pac,'/bilateral-invitations/'+agreement.agreementId+'/unlink',{ ...action(),expectedVersion:1 });
+      assert.equal(previousLink.status,200);
+      // Age the fictional invitation beyond its existing 24-hour cooldown.
+      await client.query(`UPDATE bilateral_invitations SET issued_at=issued_at-interval '25 hours',
+        expires_at=expires_at-interval '25 hours' WHERE id=$1 AND state='accepted'`,[agreement.receiptId]);
+      const nextLink = await link(psy,pac);
+      assert.notEqual(nextLink.agreementId,agreement.agreementId);
+      const context = await http(psy,'/admissions/care-context',{ agreementId:nextLink.agreementId });
+      assert.equal(context.body.data.canPrepare,false);
+      assert.deepEqual(context.body.data.assignments,[]);
+      const patientContext = await http(pac,'/admissions/care-context',{ agreementId:nextLink.agreementId });
+      assert.equal(Object.hasOwn(patientContext.body.data,'canPrepare'),false);
+      const start = await http(psy,'/admissions/care-start',{
+        ...action(),agreementId:nextLink.agreementId,mode:'self',templateId:'fictional-initial-interview-v1',
+      });
+      assert.deepEqual(start,{ status:409,body:conflict });
+      await client.query("UPDATE psychologist_profiles SET approval_status='suspended' WHERE user_id=$1",[psy]);
+      const denied = await http(psy,'/admissions/care-context',{ agreementId:nextLink.agreementId });
+      assert.ok([401,403,404].includes(denied.status));
+      assert.doesNotMatch(JSON.stringify(denied.body),/canPrepare|canActivate|episodeId/);
+      assert.deepEqual((await pairSnapshot()).rows,original);
     });
   } finally {
     db.query=original.query;

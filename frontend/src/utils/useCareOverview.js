@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCareRead } from '../components/useCareRead';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { agreementCare, firstConsultationEnabled } from '../components/individualCareState';
@@ -7,7 +7,7 @@ const overviewRefreshGapMs = 9000;
 const isComplete = read => Array.isArray(read?.data) && !read.incomplete;
 const isConfirmedEmpty = read => !read?.loading && !read?.error && isComplete(read) && read.data.length === 0;
 
-export function useCareOverview(scope, professional) {
+export function useCareOverview(scope, professional, calendarVisible = false) {
   const readScope = scope ? JSON.stringify([scope, professional]) : null;
   const links = useCareRead(scope ? '/bilateral-invitations/' + (professional ? 'linked-patients' : 'agreements') : null, null, readScope, false);
   const admissions = useCareRead(scope ? '/admissions' : null, null, readScope, false);
@@ -16,6 +16,7 @@ export function useCareOverview(scope, professional) {
   const { reload: reloadAdmissions } = admissions;
   const { reload: reloadConsultations } = consultations;
   const lifetime = useRef(null);
+  const [calendarRevision, setCalendarRevision] = useState(0);
   const reload = useCallback(async (retain = false, refreshAfter = false, {
     kind = 'full', notBefore = null,
   } = {}) => {
@@ -57,15 +58,24 @@ export function useCareOverview(scope, professional) {
   }, [reloadLinks, reloadAdmissions, reloadConsultations, readScope]);
   useEffect(() => {
     if (!readScope) return;
-    const owner = { scope: readScope, flight: null, fullReadAt: null, appointmentsChangedAt: null };
+    const owner = { scope: readScope, flight: null, fullReadAt: null, appointmentsChangedAt: null, contextChangedAt: null, detailConsumers: 0 };
     lifetime.current = owner;
     queueMicrotask(() => { if (lifetime.current === owner) void reload(); });
     return () => { lifetime.current = null; };
   }, [readScope, reload]);
   const refreshIfStale = useCallback(() => {
-    const readAt = lifetime.current?.fullReadAt;
-    if (readAt == null || performance.now() - readAt >= overviewRefreshGapMs) return reload(true);
+    const owner = lifetime.current;
+    const readAt = owner?.fullReadAt;
+    const changedAt = owner?.contextChangedAt;
+    const changed = changedAt != null && !(readAt > changedAt);
+    if (changed || readAt == null || performance.now() - readAt >= overviewRefreshGapMs) {
+      return reload(!changed, false, { notBefore: changed ? changedAt : null });
+    }
   }, [reload]);
+  const invalidateContext = useCallback(() => {
+    const owner = lifetime.current;
+    if (owner?.scope === readScope) owner.contextChangedAt = performance.now();
+  }, [readScope]);
   const refreshPatientOverview = () => reload(false, true, {
     // An invitation refresh still checks for new or historical agreements.
     // Check both clinical lists if either has data or an unconfirmed result.
@@ -74,7 +84,10 @@ export function useCareOverview(scope, professional) {
   });
   const invalidateAppointments = useCallback(() => {
     const owner = lifetime.current;
-    if (owner?.scope === readScope) owner.appointmentsChangedAt = performance.now();
+    if (owner?.scope === readScope) {
+      owner.appointmentsChangedAt = performance.now();
+      setCalendarRevision(value => value + 1);
+    }
   }, [readScope]);
   const refreshAppointments = useCallback((force = false) => {
     const changed = lifetime.current?.appointmentsChangedAt;
@@ -84,7 +97,18 @@ export function useCareOverview(scope, professional) {
       && performance.now() - consultations.readAt < overviewRefreshGapMs) return;
     return reload(true, false, { kind: 'appointments', notBefore: staleWrite ? changed : null });
   }, [consultations.readAt, consultations.incomplete, consultations.data, reload]);
-  useVisibleCareRefresh(refreshIfStale, Boolean(scope), 12000);
+  const holdDetail = useCallback(() => {
+    const owner = lifetime.current;
+    if (!owner || owner.scope !== readScope) return;
+    owner.detailConsumers++;
+    return () => { owner.detailConsumers--; };
+  }, [readScope]);
+  useVisibleCareRefresh(() => {
+    // The detail and calendar own revalidation for their narrower coverage.
+    // Explicit overview refreshes still use the full-read coordinator.
+    if (consultations.windowed && (calendarVisible || lifetime.current?.detailConsumers)) return;
+    return refreshIfStale();
+  }, Boolean(scope), 12000);
 
   const incomplete = Boolean(admissions.incomplete || consultations.incomplete);
   const forAgreement = id => incomplete && !admissions.data?.some(assignment => assignment.agreementId === id)
@@ -94,5 +118,5 @@ export function useCareOverview(scope, professional) {
   const count = agreements?.reduce((total, link) => total
     + (forAgreement(professional ? link.agreementId : link.id)?.filter(stage => stage.owner === audience).length ?? 0), 0) ?? 0;
   return { links, admissions, consultations, forAgreement, reload, refreshIfStale, refreshPatientOverview,
-    refreshAppointments, invalidateAppointments, count, incomplete };
+    refreshAppointments, invalidateAppointments, calendarScope: readScope, calendarRevision, holdDetail, invalidateContext, count, incomplete };
 }

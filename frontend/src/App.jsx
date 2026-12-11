@@ -196,7 +196,7 @@ export default function App({onRestrictedSession}) {
   const unifiedScope = bilateralEnabled && unifiedCareEnabled && import.meta.env?.VITE_ADMISSION_ENABLED === 'true'
     && (isPsychologist || patientCare) && !authLoading && getAuthToken()
     ? JSON.stringify([currentUser.id, currentUser.role, invitationSession]) : null;
-  const careOverview = useCareOverview(unifiedScope, isPsychologist);
+  const careOverview = useCareOverview(unifiedScope, isPsychologist, vistaActiva === 'appointments');
   const requestNavigation = usePublicCareRequests(unifiedScope, currentUser?.id, currentUser?.role, setVistaActiva);
   const {requestEntry, returnProfessional, careProcess} = requestNavigation;
   const actionCount = pendingCount + careOverview.count + requestNavigation.count;
@@ -1775,21 +1775,28 @@ export default function App({onRestrictedSession}) {
 
   const appointmentScope = JSON.stringify([currentUser?.id, invitationSession]);
   const calendarSelection = calendarCare?.scope === appointmentScope ? calendarCare : null;
+  const episodeCalendar = careOverview.consultations.windowed ? {
+    scope: careOverview.calendarScope, revision: careOverview.calendarRevision, assignments: careOverview.admissions.data,
+  } : null;
   const firstAppointments = unifiedScope && firstConsultationEnabled
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
   const refreshEpisodeAppointments = () => {
     careOverview.invalidateAppointments();
+    if (episodeCalendar) {
+      careOverview.invalidateContext();
+      return;
+    }
     return careOverview.refreshAppointments(true);
   };
   const navigateFromMenu = view => {
     requestNavigation.clearDestination();
     setCalendarCare(null);
-    if (view === 'appointments' && firstAppointments !== null) void careOverview.refreshAppointments();
+    if (view === 'appointments' && firstAppointments !== null && !episodeCalendar) void careOverview.refreshAppointments();
     setVistaActiva(view);
   };
   const openCareFromCalendar = (appointment, context) => {
-    if (!appointment.agreementId || !firstAppointments?.some(item => item.assignmentId === appointment.assignmentId
+    if (!appointment.agreementId || !careOverview.admissions.data?.some(item => item.id === appointment.assignmentId
       && item.episodeId === appointment.episodeId && item.agreementId === appointment.agreementId)) return;
     setAppointmentsViewContext({ ...context, nonce: Date.now() });
     setCalendarCare({ agreementId: appointment.agreementId, episodeId: appointment.episodeId, scope: appointmentScope });
@@ -1825,14 +1832,19 @@ export default function App({onRestrictedSession}) {
               <button type="button" className="mt-3 font-semibold text-indigo-700" onClick={() => cargarDatos({ recheckAccess: true })}>Reintentar seguimiento</button>
             </>}
           </section>;
-      const future = firstAppointments === null ? [] : [
-        ...firstAppointments,
+      const preview = episodeCalendar
+        ? getFirstCalendarAppointments((careOverview.consultations.data ?? []).map(row => ({
+          ...row, appointments: row.workspace?.nextAppointment ? [row.workspace.nextAppointment] : [],
+        })), careOverview.admissions.data)
+        : firstAppointments;
+      const future = preview === null ? [] : [
+        ...preview,
         ...(clinicalUnknown ? [] : appointments.map(item => ({ ...item, statusLabel: 'Pendiente' }))),
       ].filter(item => item.episodeAppointment?.upcoming ?? (item.estado === 'pendiente' && item.fecha >= todayDate))
         .sort((a, b) => (a.fecha + a.hora24).localeCompare(b.fecha + b.hora24));
       const upcoming = firstAppointments !== null && <section aria-label="Próximas citas" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold text-slate-900">Próximas citas</h2>
+          <h2 className="font-bold text-slate-900">{episodeCalendar ? 'Próxima cita por atención' : 'Próximas citas'}</h2>
           <button type="button" className="font-semibold text-indigo-700" onClick={() => abrirAgenda()}>Ver Mis citas</button>
         </div>
         {(firstAppointmentsUnknown || clinicalUnknown) && <p role="status">Hay citas por confirmar.</p>}
@@ -1854,16 +1866,17 @@ export default function App({onRestrictedSession}) {
           clinicalUnknown, clinicalError: errorCarga || (clinicalAccess.current.denied ? 'No pudimos confirmar el acceso a los expedientes.' : ''),
           onRefreshClinical: () => cargarDatos({ recheckAccess: true }) }} />;
     }
-    if (patientCare && vistaActiva === 'account') return <>
+    if (patientCare && vistaActiva === 'account') return <div className="app-layout-reading">
       {returnProfessional && <a className="mb-4 inline-flex rounded-lg border border-indigo-200 bg-white px-4 py-2.5 font-semibold text-indigo-800"
         href={'/directorio/' + returnProfessional}>Volver al perfil profesional</a>}
       <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />
       <button type="button" onClick={handleLogout} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700 md:hidden">
         Cerrar sesión
       </button>
-    </>;
+    </div>;
     if(vistaActiva==='professional-profile' && currentUser?.role==='psychologist')return directoryEnabled
-      ? <ProfessionalDirectorySettings name={currentUser.fullName}/> : <ProfessionalProfileScreen/>;
+      ? <ProfessionalDirectorySettings name={currentUser.fullName}/>
+      : <div className="app-layout-reading"><ProfessionalProfileScreen /></div>;
     if(vistaActiva==='professional-reviews' && ['admin','superadmin'].includes(currentUser?.role))return <ProfessionalReviewScreen/>;
     const composedCalendar = vistaActiva === 'appointments' && firstAppointments !== null;
     const legacyCalendarUnknown = composedCalendar && (cargandoDatos || Boolean(errorCarga) || clinicalAccess.current.denied);
@@ -1963,6 +1976,7 @@ export default function App({onRestrictedSession}) {
           key={`appointments-${appointmentsViewContext.nonce || 'default'}-${currentUser?.id || 'anonymous'}`}
           viewContext={appointmentsViewContext}
           firstAppointments={firstAppointments} firstAppointmentsUnknown={firstAppointmentsUnknown}
+          episodeCalendar={episodeCalendar}
           firstAppointmentsError={careOverview.consultations.error || (careOverview.consultations.incomplete ? 'Se alcanzó el límite de consulta.' : '')} onOpenFirstAppointment={openCareFromCalendar}
           onEpisodeAppointmentChange={refreshEpisodeAppointments}
           onOpenCareDirectory={firstAppointments !== null && isPsychologist ? () => navigateFromMenu('my-patients') : undefined}
@@ -2086,6 +2100,7 @@ export default function App({onRestrictedSession}) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
         <div className="rounded-3xl border border-slate-200 bg-white px-8 py-10 text-center shadow-lg">
+          <PsicoPanelBrand className="mx-auto mb-5" />
           <h1 className="text-2xl font-black text-slate-900">Verificando sesion</h1>
           <p className="mt-2 text-sm text-slate-500">Comprobando acceso seguro a PsicoPanel.</p>
         </div>
@@ -2118,7 +2133,7 @@ export default function App({onRestrictedSession}) {
     <div className="min-h-screen bg-gray-50 flex font-sans text-gray-900 relative">
       {uiFeedback && (
         <div className="pointer-events-none fixed inset-x-4 top-4 z-[70] flex justify-center md:justify-end">
-          <div className={`pointer-events-auto w-full max-w-md rounded-2xl border px-4 py-3 shadow-xl ${
+          <div className={`app-feedback pointer-events-auto w-full max-w-md rounded-2xl border px-4 py-3 shadow-xl ${
             uiFeedback.type === 'success'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
               : uiFeedback.type === 'warning'
@@ -2151,11 +2166,11 @@ export default function App({onRestrictedSession}) {
       <Sidebar currentUser={currentUser} onLogout={handleLogout} vistaActiva={vistaActiva} setVistaActiva={navigateFromMenu} pendingCount={actionCount} countActions={Boolean(unifiedScope)} />
       <MobileNav currentUser={currentUser} onLogout={handleLogout} vistaActiva={vistaActiva} setVistaActiva={navigateFromMenu} pendingCount={actionCount} countActions={Boolean(unifiedScope)} />
 
-      <main className="flex h-screen w-full min-w-0 flex-1 flex-col overflow-auto bg-slate-50">
+      <main className="app-main flex h-screen w-full min-w-0 flex-1 flex-col overflow-auto bg-slate-50">
         <header className="shrink-0 border-b border-gray-200 bg-white px-4 py-3 md:hidden">
           <PsicoPanelBrand />
         </header>
-        <div className="p-4 pb-24 md:p-8">
+        <div className="app-layout-wide app-layout-inset pb-24 pt-4 md:py-6">
           {currentUser?.role === 'patient' && !patientCare && <IdentityPanel onIdentityUpdated={handleIdentityUpdated} />}
           {vistaActiva === 'dashboard' && <PublicCareRequestNotice professional={isPsychologist}
             count={requestNavigation.count} onOpen={requestNavigation.openRequests}/>}

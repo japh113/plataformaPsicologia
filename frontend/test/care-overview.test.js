@@ -270,3 +270,22 @@ test('an invitation refresh cannot satisfy a required consultation read after a 
   assert.deepEqual(h.paths.slice(3), [patientOverviewPaths[0], patientOverviewPaths[2]]);
   assert.deepEqual(h.overview.consultations.data, [{ id: 'confirmed-after-write' }]);
 });
+
+test('an active workspace owns background reads while explicit overview refresh remains complete', async t => {
+  const h = await mountOverview(t);
+  h.answer(() => ({ ...h.response('workspace'), windowed: true }));
+  await act(async () => h.overview.refreshAppointments(true));
+  const release = h.overview.holdDetail();
+  const before = h.paths.length;
+  h.advance(10000);
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  assert.equal(h.paths.length, before);
+  await act(async () => h.overview.reload());
+  assert.deepEqual(h.paths.slice(before), ['/bilateral-invitations/linked-patients', '/admissions', '/admissions/consultations']);
+  h.advance(300);
+  h.overview.invalidateContext();
+  release();
+  h.advance(300);
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  assert.equal(h.paths.length, before + 6);
+});

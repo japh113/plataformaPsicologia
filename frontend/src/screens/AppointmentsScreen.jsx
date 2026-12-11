@@ -1,3 +1,6 @@
+import { useCareRead } from '../components/useCareRead';
+import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
+import { getFirstCalendarAppointments } from '../mappers/appointments';
 import React, { useCallback, useMemo, useState } from 'react';
 import { EpisodeAppointmentActions } from '../components/EpisodeAppointmentActions';
 import { Calendar, CalendarPlus, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Repeat2, Save, Trash2, Users, X } from 'lucide-react';
@@ -145,7 +148,8 @@ const getAppointmentsEmptyStateCopy = ({
 };
 
 export default function AppointmentsScreen({
-  viewContext, booking, firstAppointments, firstAppointmentsUnknown, firstAppointmentsError, onOpenFirstAppointment, onOpenCareDirectory, onEpisodeAppointmentChange, legacyCalendarUnknown, legacyCalendarError, onRetryLegacyCalendar,
+  viewContext, booking, episodeCalendar, firstAppointments: previousFirstAppointments,
+  firstAppointmentsUnknown: previousFirstAppointmentsUnknown, firstAppointmentsError: previousFirstAppointmentsError, onOpenFirstAppointment, onOpenCareDirectory, onEpisodeAppointmentChange, legacyCalendarUnknown, legacyCalendarError, onRetryLegacyCalendar,
   currentUser, patients = [], appointments, waitlistEntries = [], availability, availabilityDraft, availabilityExceptions, todayDate, onOpenPatient, onOpenAppointmentSession, onCreateAppointment, onUpdateAppointment, onCancelFutureRecurringAppointments, onCreateAppointmentWaitlist, onDeleteAppointmentWaitlist, onReorderAppointmentWaitlist, onUpdateAvailability, onChangeAvailabilityDraft, onUpsertAvailabilityException, onCreateAvailabilityExceptionRange, onUpdateAvailabilityExceptionRange, onDeleteAvailabilityExceptionRange, onDeleteAvailabilityException,
   isSavingAppointment = false, processingAppointmentId = null, appointmentActionError = '', onDismissAppointmentError, isSavingWaitlist = false, processingWaitlistId = null, waitlistActionError = '', onDismissWaitlistError, isSavingAvailability = false, availabilityActionError = '', onDismissAvailabilityError, isSavingAvailabilityException = false, availabilityExceptionActionError = '', onDismissAvailabilityExceptionError,
 }) {
@@ -225,6 +229,34 @@ export default function AppointmentsScreen({
 
     return true;
   }, [isPsychologist, patientTimelineFilter]);
+  const weekDates = useMemo(() => getWeekDates(calendarAnchorDate), [calendarAnchorDate]);
+  const monthDates = useMemo(() => getMonthDates(calendarAnchorDate), [calendarAnchorDate]);
+  const days = calendarView === 'month' ? monthDates : weekDates;
+  const rangeFrom = days[0]?.isoDate;
+  const rangeThrough = days.at(-1)?.isoDate;
+  const calendarPath = (from, through) => '/admissions/consultations/calendar?' + new URLSearchParams({ from, through });
+  const calendarScope = JSON.stringify([episodeCalendar?.scope, episodeCalendar?.revision]);
+  const windowRead = useCareRead(episodeCalendar && rangeFrom ? calendarPath(rangeFrom, rangeThrough) : null, null, calendarScope);
+  const outside = episodeCalendar && selectedDate && (selectedDate < rangeFrom || selectedDate > rangeThrough);
+  const outsideRead = useCareRead(outside ? calendarPath(selectedDate, selectedDate) : null, null, calendarScope);
+  useVisibleCareRefresh(() => {
+    const now = performance.now();
+    const needsRefresh = read => !read.loading && (!read.readAt || read.incomplete || now - read.readAt >= 8000);
+    return Promise.all([
+      needsRefresh(windowRead) && windowRead.reload(true),
+      outside && needsRefresh(outsideRead) && outsideRead.reload(true),
+    ]);
+  }, Boolean(episodeCalendar), 8000);
+  const windowSlots = useMemo(() => getFirstCalendarAppointments(windowRead.data, episodeCalendar?.assignments), [windowRead.data, episodeCalendar?.assignments]);
+  const outsideSlots = useMemo(() => getFirstCalendarAppointments(outsideRead.data, episodeCalendar?.assignments), [outsideRead.data, episodeCalendar?.assignments]);
+  const firstAppointments = useMemo(() => episodeCalendar ? [...windowSlots, ...outsideSlots] : previousFirstAppointments,
+    [episodeCalendar, windowSlots, outsideSlots, previousFirstAppointments]);
+  const firstAppointmentsUnknown = episodeCalendar
+    ? !windowRead.data || windowRead.incomplete || Boolean(outside && (!outsideRead.data || outsideRead.incomplete))
+    : previousFirstAppointmentsUnknown;
+  const firstAppointmentsError = episodeCalendar
+    ? windowRead.error || outsideRead.error || (windowRead.incomplete || outsideRead.incomplete ? 'Se alcanzó el límite de consulta.' : '')
+    : previousFirstAppointmentsError;
   const displayAppointments = useMemo(() => firstAppointments ? [...appointments, ...firstAppointments] : appointments, [appointments, firstAppointments]);
   const appointmentsForCalendar = useMemo(
     () =>
@@ -265,9 +297,7 @@ export default function AppointmentsScreen({
       }),
     [hasActiveFilters, isPsychologist, patientTimelineFilter, sessionCoverageFilter, statusFilter],
   );
-  const weekDates = useMemo(() => getWeekDates(calendarAnchorDate), [calendarAnchorDate]);
   const weekRangeLabel = useMemo(() => getWeekRangeLabel(calendarAnchorDate), [calendarAnchorDate]);
-  const monthDates = useMemo(() => getMonthDates(calendarAnchorDate), [calendarAnchorDate]);
   const monthLabel = useMemo(() => getMonthLabel(calendarAnchorDate), [calendarAnchorDate]);
   const monthWeekdayHeaders = useMemo(() => getMonthWeekdayHeaders(), []);
   const selectedFormDate = form.fecha || todayDate;
@@ -360,7 +390,8 @@ export default function AppointmentsScreen({
     return grouped;
   }, [appointmentsForCalendar, monthDates]);
 
-  const filteredAppointments = appointmentsForCalendar.filter(appointment => !selectedDate || appointment.fecha === selectedDate);
+  const filteredAppointments = appointmentsForCalendar.filter(appointment => selectedDate
+    ? appointment.fecha === selectedDate : !episodeCalendar || (appointment.fecha >= rangeFrom && appointment.fecha <= rangeThrough));
   const calendarContext = {
     date: selectedDate, anchorDate: calendarAnchorDate, calendarView, statusFilter, sessionCoverageFilter, patientTimelineFilter,
   };
@@ -430,26 +461,27 @@ export default function AppointmentsScreen({
     return nextMap;
   }, [waitlistEntries]);
   const patientTimelineSummary = useMemo(() => {
-    const upcoming = displayAppointments.filter((appointment) => {
+    const covered = episodeCalendar ? displayAppointments.filter(item => item.fecha >= rangeFrom && item.fecha <= rangeThrough) : displayAppointments;
+    const upcoming = covered.filter((appointment) => {
       if (appointment.episodeAppointment) return appointment.episodeAppointment.upcoming;
       const appointmentDateTime = getAppointmentDateTime(appointment);
       return appointmentDateTime >= new Date() && !['cancelada', 'no asistio'].includes(appointment.estado);
     }).length;
 
-    const history = displayAppointments.filter((appointment) => {
+    const history = covered.filter((appointment) => {
       if (appointment.episodeAppointment) return !appointment.episodeAppointment.upcoming;
       const appointmentDateTime = getAppointmentDateTime(appointment);
       return appointmentDateTime < new Date() || ['completada', 'cancelada', 'no asistio'].includes(appointment.estado);
     }).length;
 
-    const changed = displayAppointments.filter((appointment) => ['cancelada', 'no asistio'].includes(appointment.estado)).length;
+    const changed = covered.filter((appointment) => ['cancelada', 'no asistio'].includes(appointment.estado)).length;
 
     return {
       upcoming,
       history,
       changed,
     };
-  }, [displayAppointments]);
+  }, [displayAppointments, episodeCalendar, rangeFrom, rangeThrough]);
   const occupiedSlotOptions = useMemo(() => {
     const groupedBySlot = new Map();
 
@@ -1188,7 +1220,7 @@ export default function AppointmentsScreen({
         <input type="date" value={selectedDate} onChange={event => handleSelectDate(event.target.value)}
           className="mt-1 block rounded-lg border border-gray-300 bg-white px-3 py-2.5 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
       </label>
-      {booking.slotPicker}
+      {booking.slotPicker(displayAppointments, Boolean(episodeCalendar), outside ? outsideRead : windowRead)}
     </section>
   </div>;
 
@@ -1294,6 +1326,9 @@ export default function AppointmentsScreen({
         </section>
       )}
 
+      {episodeCalendar && !booking && <p className="text-sm text-slate-600">
+        Citas del periodo visible en el calendario. Cambia de semana o mes para consultar otras fechas.
+      </p>}
       {firstAppointmentsUnknown && <p role={firstAppointmentsError ? 'alert' : 'status'} className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
         {firstAppointmentsError ? 'No pudimos confirmar todas las citas de atención. ' + firstAppointmentsError : 'Consultando citas de atención…'}
       </p>}

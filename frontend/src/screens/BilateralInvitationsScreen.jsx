@@ -1,3 +1,6 @@
+import '../care.css';
+import AppointmentWorkspaceSummary from '../components/AppointmentWorkspaceSummary';
+import CareTreatmentBadge from '../components/CareTreatmentBadge';
 import PublicCareRequests from '../components/PublicCareRequests';
 import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import {publicCareRequestsEnabled} from '../api/careRequests';
@@ -11,6 +14,7 @@ import { CareDisclosure, SensitiveAction } from '../components/CareDisclosure';
 import IndividualCare from '../components/IndividualCare';
 import { TreatmentWithdrawals } from '../components/FirstConsultation';
 import { useCareRead } from '../components/useCareRead';
+import { isTransientCareRead } from '../components/careReadFailure';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { careActionLabel, firstConsultationEnabled, unifiedCareEnabled } from '../components/individualCareState';
 import PatientsScreen from './PatientsScreen';
@@ -35,9 +39,9 @@ const content = 'space-y-5';
 const title = 'break-words text-2xl font-black tracking-tight text-gray-900 md:text-3xl';
 const heading = 'break-words text-xl font-bold text-slate-950';
 
-function Avatar({ name }) {
+function Avatar({ name, attention = false }) {
   const initials = name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('es-MX');
-  return <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 font-bold text-indigo-900">{initials}</span>;
+  return <span aria-hidden="true" className={attention ? 'care-avatar' : 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 font-bold text-indigo-900'}>{initials}</span>;
 }
 
 function CheckField({ checked, onChange, disabled, children }) {
@@ -319,30 +323,53 @@ function pendingFirst(episodes, audience) {
     ?? episodes?.[0];
 }
 
-function PatientCareCard({ name, stage, audience, children, linkStatus = 'Vinculación completada', compact = false, inTreatment = stage?.phase === 'active' }) {
+function PatientCareCard({ name, stage, audience, children, linkStatus = 'Vinculación completada', inTreatment = stage?.phase === 'active' }) {
   const waiting = stage?.owner === audience;
   const other = stage?.owner && !waiting;
-  return <article className={compact ? 'space-y-2' : `h-full rounded-2xl border p-4 sm:p-5 ${waiting ? 'border-indigo-200 bg-indigo-50/50' : 'border-slate-200 bg-white'}`}>
+  if (!audience) return <article className="h-full space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
     <div className="flex items-start gap-3">
       <Avatar name={name} />
       <div className="min-w-0 flex-1">
         <h3 className="break-words text-lg font-bold leading-tight text-slate-950">{name}</h3>
-        <p className="mt-1 text-sm font-medium text-slate-700">{stage?.stage ?? linkStatus}</p>
-        {inTreatment && <p className="mt-1 text-xs font-semibold text-teal-800">Tratamiento activo</p>}
-        {other && <p className="mt-1 text-xs font-medium text-slate-600">{audience === 'professional' ? 'En espera del paciente' : 'En espera de tu profesional'}</p>}
-        {waiting && <p className="mt-2 inline-block rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950">{careActionLabel(stage, audience === 'professional')}</p>}
+        <p className="mt-1 text-sm font-medium text-slate-700">{linkStatus}</p>
       </div>
     </div>
-    {audience && <p className="mt-3 text-sm leading-relaxed text-slate-600">
-      {!stage || stage.unavailable ? 'Próxima acción por confirmar.' : stage.next}
-    </p>}
-    {stage?.steps && !stage.closed && !stage.unavailable && <div className="mt-4 flex items-center gap-3">
-      <div className="flex flex-1 gap-1" aria-hidden="true">
-        {stage.steps.map(step => <span key={step.label} className={`h-1.5 flex-1 rounded-full ${step.complete ? 'bg-teal-700' : step.current ? 'bg-amber-400' : 'bg-slate-200'}`} />)}
+    <div className="border-t border-slate-200 pt-2">{children}</div>
+  </article>;
+  return <article className="care-person">
+    <div className="care-person__identity">
+      <Avatar name={name} attention />
+      <div className="min-w-0 flex-1">
+        <h3>{name}</h3>
+        {inTreatment && stage?.phase === 'active'
+          ? <CareTreatmentBadge>{stage.stage}</CareTreatmentBadge>
+          : <p className="mt-1 care-badge">{stage?.stage ?? linkStatus}</p>}
+        {inTreatment && stage?.phase !== 'active' && <CareTreatmentBadge />}
       </div>
-      <span className="whitespace-nowrap text-xs text-slate-600">{stage.completed} de {stage.steps.length} etapas</span>
+    </div>
+    {stage?.workspace && <>
+      <AppointmentWorkspaceSummary summary={stage.workspace} professional={audience === 'professional'} />
+      {audience === 'professional' && stage.workspace.documentationPending > 0 && <p className="care-badge care-badge--warn">
+        <ClipboardList size={14} aria-hidden="true" />
+        {stage.workspace.documentationPending === 1 ? '1 sesión por documentar' : stage.workspace.documentationPending + ' sesiones por documentar'}
+      </p>}
+      {audience === 'professional' && stage.workspace.documentationPending === 0 && <p className="care-badge care-badge--success">
+        <Check size={14} aria-hidden="true" /> Documentación al día
+      </p>}
+    </>}
+    {audience && !stage?.workspace && <div className="space-y-1.5">
+      {other && <p className="text-sm font-semibold care-muted">{audience === 'professional' ? 'En espera del paciente' : 'En espera de tu profesional'}</p>}
+      {waiting && <p className="care-badge care-badge--warn">{careActionLabel(stage, audience === 'professional')}</p>}
+      <p className="text-sm leading-relaxed care-muted">{!stage || stage.unavailable ? 'Próxima acción por confirmar.' : stage.next}</p>
     </div>}
-    <div className="mt-3 border-t border-slate-200 pt-2">{children}</div>
+    {stage?.steps && !stage.workspace && !stage.closed && !stage.unavailable && <div className="flex items-center gap-2">
+      <div className="flex flex-1 gap-1" aria-hidden="true">
+        {stage.steps.map(step => <span key={step.label} data-complete={step.complete} data-current={step.current}
+          className="care-person__progress h-1 flex-1 rounded-full" />)}
+      </div>
+      <span className="whitespace-nowrap text-xs care-muted">{stage.completed} de {stage.steps.length} etapas</span>
+    </div>}
+    <div className="care-person__footer">{children}</div>
   </article>;
 }
 
@@ -375,10 +402,10 @@ function LinkedPatients({ onAgreement, onLegacy, overview }) {
     </div>
     <ErrorMessage error={linked.error || admissions?.error || consultations?.error} />
     {linked.loading && !patients && <p role="status">Consultando pacientes vinculados…</p>}
-    {patients && (visible.length ? <ul className="grid gap-3 sm:grid-cols-2">
+    {patients && (visible.length ? <ul className="app-card-grid--bounded">
       {visible.map(patient => <li key={patient.agreementId}>
         <PatientCareCard name={patient.displayName} stage={patient.stage} audience={overview ? 'professional' : null}>
-          <button type="button" className={link} aria-label={`Abrir atención de ${patient.displayName}`}
+          <button type="button" className="care-button care-button--quiet" aria-label={`Abrir atención de ${patient.displayName}`}
             onClick={() => onAgreement(patient)}>Abrir ficha <ChevronRight size={16} aria-hidden="true" /></button>
         </PatientCareCard>
       </li>)}
@@ -445,10 +472,16 @@ function Invitations({
   const patientOverview = !professional && !selectedAgreement && !selectedInvitation && showAdmission;
   const { admissions, consultations } = overview ?? {};
   const linked = useCareRead(professional && selectedAgreement ? base + '/linked-patients' : null);
-  const careContext = useCareRead(showAdmission && (directory || patientOverview || selectedAgreement) ? base + '/care-context' : null);
+  const [hadLinkedDetail, setHadLinkedDetail] = useState(false);
+  const linkedDetail = professional && selectedAgreement && linked.data?.find(item => item.agreementId === selectedAgreement.id);
+  const linkRecoverable = hadLinkedDetail && !linked.data
+    && (linked.loading || (linked.error && isTransientCareRead(linked.status)));
+  if (Boolean(linkedDetail) !== hadLinkedDetail && !linkRecoverable) setHadLinkedDetail(Boolean(linkedDetail));
+  const showCareContext = showAdmission && (directoryActive || patientOverview);
+  const careContext = useCareRead(showCareContext ? base + '/care-context' : null);
   const sent = useCareRead(directory ? base + '/sent' : null);
   useVisibleCareRefresh(() => { if (!linked.loading) return linked.reload(true); }, Boolean(professional && selectedAgreement));
-  useVisibleCareRefresh(() => { if (!careContext.loading) return careContext.reload(true); }, showAdmission);
+  useVisibleCareRefresh(() => { if (!careContext.loading) return careContext.reload(true); }, showCareContext);
   useVisibleCareRefresh(() => { if (!sent.loading) return sent.reload(true); }, directoryActive, 12000);
 
   function refreshLists() {
@@ -561,24 +594,23 @@ function Invitations({
     <div><p className="font-bold">Solicitud registrada</p><p>{neutralReceipt}</p></div>
   </div>;
   const actionNotice = notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-emerald-950">{notice}</p>;
-  const refreshButton = label => <button type="button" className={secondary} disabled={action.busy} onClick={() => refresh(patientOverview)}>
+  const refreshButton = label => <button type="button" className={patientOverview ? 'care-button' : secondary} disabled={action.busy} onClick={() => refresh(patientOverview)}>
     <RefreshCw size={17} aria-hidden="true" /> {label}
   </button>;
 
   if (directory) {
     const links = overview.links.data;
     const stages = (links ?? []).map(item => ({ item, episodes: overview.forAgreement(item.agreementId) }));
-    const pendingUnknown = overview.incomplete || !Array.isArray(links)
-      || !Array.isArray(admissions.data) || (firstConsultationEnabled && !Array.isArray(consultations.data))
-      || stages.some(entry => !entry.episodes || entry.episodes.some(stage => stage.unavailable));
+    const incomplete = overview.incomplete || overview.links.incomplete || !Array.isArray(links)
+      || !Array.isArray(admissions.data) || (firstConsultationEnabled && !Array.isArray(consultations.data));
+    const pendingUnknown = incomplete || stages.some(entry => !entry.episodes || entry.episodes.some(stage => stage.unavailable));
     const rows = stages.map(({ item, episodes }) => ({
-      preCare: episodes?.some(stage => stage.phase === 'pre-care'),
-      inTreatment: episodes?.some(stage => stage.phase === 'active'),
-      id: 'agreement-' + item.agreementId, name: item.displayName, status: 'agreement',
-      requiresAction: episodes?.some(stage => stage.owner === 'professional'),
-      content: <PatientCareCard name={item.displayName} stage={pendingFirst(episodes, 'professional')} audience="professional" compact inTreatment={episodes?.some(stage => stage.phase === 'active')}>
-        <button type="button" className={link} aria-label={`Abrir atención de ${item.displayName}`}
-          onClick={() => onAgreement({ id: item.agreementId })}>Abrir ficha <ChevronRight size={16} aria-hidden="true" /></button>
+      id: 'agreement-' + item.agreementId, name: item.displayName,
+      episodes,
+      render: matches => <PatientCareCard name={item.displayName} stage={pendingFirst(matches ?? episodes, 'professional')}
+        audience="professional" inTreatment={(matches ?? episodes)?.some(stage => stage.phase === 'active')}>
+        <button type="button" className="care-button care-button--quiet" aria-label={`Abrir atención de ${item.displayName}`}
+          onClick={() => onAgreement({ id: item.agreementId, episodeId: matches ? pendingFirst(matches, 'professional')?.episodeId : undefined })}>Abrir ficha <ChevronRight size={16} aria-hidden="true" /></button>
       </PatientCareCard>,
     }));
     const receipts = [];
@@ -603,11 +635,11 @@ function Invitations({
     const error = action.error || loadError || overview.links.error || admissions.error || consultations.error;
     return <PatientsScreen currentUser={directory.currentUser} patients={directory.patients} onOpenPatient={directory.onOpenPatient}
       directory={{
-        ...directory, rows, pendingUnknown,
+        ...directory, rows, incomplete,
         receipts: receipts.length > 0 && <CareDisclosure label="Solicitudes registradas" keepMounted>
           <div className="space-y-3">{receipts}</div>
         </CareDisclosure>,
-        refreshAction: <button type="button" className={secondary} onClick={() => { refresh(); directory.onRefreshClinical(); }}>
+        refreshAction: <button type="button" className="care-button" onClick={() => { refresh(); directory.onRefreshClinical(); }}>
           <RefreshCw size={17} aria-hidden="true" /> Actualizar pacientes
         </button>,
         notice: <>{registrationNotice}{actionNotice}<ErrorMessage error={error} /><ErrorMessage error={directory.clinicalError} />
@@ -658,11 +690,11 @@ function Invitations({
         {showAdmission && <ErrorMessage error={overview?.links.error || admissions?.error || consultations?.error} />}
         {agreements && !currentAgreements?.length && (!patientOverview || (items && !actionable.length && !acceptedAwaitingAgreement)) &&
           <p className={card}>{patientOverview ? 'No tienes invitaciones por responder ni vinculaciones vigentes.' : 'No tienes vinculaciones vigentes.'}</p>}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={patientOverview ? 'app-card-grid--bounded' : 'grid gap-3 sm:grid-cols-2'}>
           {patientOverview && invitedCards}
           {currentAgreements?.map(({ agreement, episodes, stage }) => <PatientCareCard key={agreement.id} name={agreement.professionalName}
             stage={stage} inTreatment={episodes?.some(stage => stage.phase === 'active')} audience={showAdmission ? 'patient' : null} linkStatus={showAdmission ? 'Vinculación completada' : 'Acuerdo completado'}>
-            <button type="button" className={link} onClick={() => onAgreement(agreement)}>Ver atención <ChevronRight size={16} aria-hidden="true" /></button>
+            <button type="button" className={showAdmission ? 'care-button care-button--quiet' : link} onClick={() => onAgreement(agreement)}>Ver atención <ChevronRight size={16} aria-hidden="true" /></button>
           </PatientCareCard>)}
         </div>
       </section>}
@@ -698,26 +730,32 @@ function Invitations({
       {acceptedAwaitingAgreement && !loadError && !overview?.links.error &&
         <p role="status">Actualizando los acuerdos de las invitaciones aceptadas…</p>}
       {selectedAgreement && agreements && !agreements.length && <p role="status">El acuerdo ya no está disponible.</p>}
-      {selectedAgreement && (!professional || !linked.loading || linked.data) && agreements?.map(agreement => {
-        const name = professional ? linked.data?.find(item => item.agreementId === agreement.id)?.displayName : agreement.professionalName;
-        if (showAdmission && professional && !name) return <p key={agreement.id} role="status" className={card}>La ficha ya no está disponible.</p>;
+      {selectedAgreement && (!professional || !linked.loading || linked.data || (showAdmission && linkRecoverable)) && agreements?.map(agreement => {
+        const name = professional ? linkedDetail?.displayName : agreement.professionalName;
+        if (showAdmission && professional && !name && !linkRecoverable) return <p key={agreement.id} role="status" className={card}>La ficha ya no está disponible.</p>;
         const manageAgreement = manageLink(agreement);
         const terms = showAdmission
           ? <><p className="text-sm font-medium text-slate-700">Invitación aceptada el {formatDate(agreement.completedAt)}</p><Terms value={agreement} /></>
           : <details><summary className={`cursor-pointer font-semibold text-indigo-700 ${focus}`}>Consultar las condiciones acordadas</summary>
             <div className="mt-3"><Terms value={agreement} /></div>
           </details>;
+        const profile = {
+          name: name || statusLabels[agreement.status], avatar: name && <Avatar name={name} attention />,
+          label: professional ? 'Ficha del paciente' : 'Mi atención',
+          status: agreement.status === 'completed' ? 'Vinculación completada' : 'Vinculación terminada',
+          completedAt: agreement.completedAt, date: formatDate(agreement.completedAt),
+        };
         return <article key={agreement.id} className="space-y-5">
-          <header className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+          {!showAdmission && <header className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
             {name && <Avatar name={name} />}
             <div className="min-w-0">
               <p className="text-sm font-medium text-teal-800">{professional ? 'Ficha del paciente' : 'Mi atención'}</p>
               <h2 className={title}>{name || statusLabels[agreement.status]}</h2>
               <p className="mt-1 text-sm text-slate-600">{agreement.status === 'completed' ? 'Vinculación completada' : 'Vinculación terminada'} · {formatDate(agreement.completedAt)}</p>
             </div>
-          </header>
+          </header>}
           {showAdmission ? <IndividualCare key={agreement.id} agreement={agreement} professional={professional}
-            initialEpisode={initialEpisode} overview={overview} manageAgreement={manageAgreement} agreementTerms={terms} /> : <>
+            initialEpisode={initialEpisode} overview={overview} linkVerified={!professional || Boolean(name)} onVerifyLink={linked.reload} manageAgreement={manageAgreement} agreementTerms={terms} profile={profile} /> : <>
             {terms}
             {manageAgreement && <CareDisclosure label="Gestionar vinculación">{manageAgreement}</CareDisclosure>}
           </>}
@@ -753,7 +791,7 @@ function Invitations({
           <div className="mt-3"><Terms value={agreement} /></div>
         </details>
         {showAdmission && agreement.status === 'completed' &&
-          <button type="button" className={link} onClick={() => onAgreement(agreement)}>Ver atención del acuerdo</button>}
+          <button type="button" className={showAdmission ? 'care-button care-button--quiet' : link} onClick={() => onAgreement(agreement)}>Ver atención del acuerdo</button>}
         {agreement.status === 'unlinked' && <p>La admisión dependiente de este acuerdo ya no puede avanzar.</p>}
         {agreement.status === 'completed' && <CareDisclosure label="Gestionar vinculación">
           {manageLink(agreement)}
@@ -782,6 +820,10 @@ export default function BilateralInvitationsScreen({
   const headingRef = useRef(null);
   const focusHeading = useRef(!professional || Boolean(initialAgreement || initialRequests || initialInvitation));
   const refreshReceived = receivedInvitations?.refresh;
+  const refreshOverview = careOverview?.consultations.windowed ? careOverview.refreshIfStale : undefined;
+  useEffect(() => {
+    if (page === 'linked' || page === 'invitations') void refreshOverview?.();
+  }, [page, refreshOverview]);
 
   function open(target, id = null) {
     setSelection(id);
@@ -803,7 +845,9 @@ export default function BilateralInvitationsScreen({
   const unified = showAdmission && unifiedCareEnabled;
   const home = professional ? 'Mis pacientes' : 'Mi atención';
   const directory = professional && page === 'linked' && unified;
-  const invite = <button type="button" className={primary} onClick={() => open('invite')}>
+  const themed = unified && ['linked', 'invitations', 'agreement'].includes(page);
+  const reading = ['invite', 'reference', 'detail'].includes(page);
+  const invite = <button type="button" className={themed ? 'care-button care-button--primary' : primary} onClick={() => open('invite')}>
     <Plus size={20} aria-hidden="true" /> Invitar paciente
   </button>;
   const requests = publicCareRequestsEnabled && <button type="button" className={secondary} onClick={() => open('requests')}>
@@ -815,21 +859,21 @@ export default function BilateralInvitationsScreen({
     detail: 'Invitación de vinculación', agreement: showAdmission && unifiedCareEnabled ? 'Ficha de atención' : 'Acuerdo de vinculación',
   }[page] || home;
 
-  return <section aria-labelledby="bilateral-title" className={`space-y-5 text-slate-700 sm:space-y-6 ${subpage ? 'mx-auto max-w-5xl' : ''}`}>
+  return <section aria-labelledby="bilateral-title" className={`space-y-5 text-slate-700 sm:space-y-6 ${themed ? 'care-surface' : ''} ${reading ? 'app-layout-reading' : 'app-layout-wide'}`}>
     {subpage && <div>
       {pageTitle === 'Ficha de atención' && <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className="sr-only">{pageTitle}</h1>}
-      <button type="button" className={link} onClick={onReturnCalendar ?? (() => open(professional ? 'linked' : 'invitations'))}>
+      <button type="button" className={themed ? 'care-button care-button--quiet' : link} onClick={onReturnCalendar ?? (() => open(professional ? 'linked' : 'invitations'))}>
         <ArrowLeft size={18} aria-hidden="true" /> Volver a {onReturnCalendar ? (professional ? 'Agenda' : 'Mis citas') : home}
       </button>
     </div>}
     {!directory && pageTitle !== 'Ficha de atención' && <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className={`${title} rounded-md ${focus}`}>{pageTitle}</h1>
+      <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className={`${themed ? 'care-page-title' : title} rounded-md ${focus}`}>{pageTitle}</h1>
       {!subpage && (professional
         ? <div className="flex flex-wrap gap-2">{requests}{invite}</div>
         : <div className="flex flex-wrap gap-2">
           {directoryEnabled && <PatientDirectoryLink prominent />}
           {requests}
-          <button type="button" className={directoryEnabled ? secondary : primary} onClick={() => open('reference')}>
+          <button type="button" className={themed ? 'care-button' : directoryEnabled ? secondary : primary} onClick={() => open('reference')}>
             <UserRoundPlus size={20} aria-hidden="true" /> Generar mi referencia
           </button>
         </div>)}
@@ -860,7 +904,7 @@ export default function BilateralInvitationsScreen({
     {['invitations', 'detail', 'agreement'].includes(page) && <Invitations key={page + ':' + (selection?.id ?? selection ?? '')}
       professional={professional} showAdmission={unified} overview={unified ? careOverview : null}
       receivedInvitations={receivedInvitations} registered={registered && page === 'invitations'}
-      followUp={followUp} upcoming={upcoming} initialEpisode={initialEpisode}
+      followUp={followUp} upcoming={upcoming} initialEpisode={page === 'agreement' ? selection?.episodeId ?? initialEpisode : undefined}
       selectedAgreement={page === 'agreement' ? selection : null} selectedInvitation={page === 'detail' ? selection : null}
       onInvitation={id => open('detail', id)} onAgreement={agreement => open('agreement', agreement)} />}
     <p className="text-sm text-slate-600">Entorno de ensayo con cuentas ficticias y entrega simulada.</p>

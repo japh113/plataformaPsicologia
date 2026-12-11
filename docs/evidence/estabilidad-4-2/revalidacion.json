@@ -1,0 +1,199 @@
+{
+  "headAnterior": "26d105fa424d8795ce21e5080ea68b401a897bb8",
+  "entorno": "Chromium en la demo aislada con datos ficticios",
+  "antesProfesional": {
+    "duracionPorPestanaMs": 34000,
+    "navegaciones": 1,
+    "httpOJavaScriptInesperados": [],
+    "pestanas": {
+      "Resumen": {
+        "peticiones": {
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/bilateral-invitations/linked-patients": 2,
+          "GET /api/bilateral-invitations/care-context": 2,
+          "POST /api/admissions/care-context": 2
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 56,
+        "nodoObservadoConservado": true,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": false,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          0,
+          0
+        ],
+        "animacionesReiniciadas": 0
+      },
+      "Notas": {
+        "peticiones": {
+          "GET /api/bilateral-invitations/linked-patients": 3,
+          "GET /api/bilateral-invitations/care-context": 3,
+          "POST /api/admissions/care-context": 3,
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/admissions/consultations/:id/history": 4
+        },
+        "cargasDelHistorial": 4,
+        "cambiosDeDisabled": 68,
+        "nodoObservadoConservado": false,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": false,
+        "expansionConservada": false,
+        "desplazamientoPx": [
+          0,
+          0
+        ],
+        "animacionesReiniciadas": 0,
+        "pagina": "Página 2"
+      },
+      "Citas": {
+        "peticiones": {
+          "GET /api/bilateral-invitations/linked-patients": 3,
+          "GET /api/bilateral-invitations/care-context": 3,
+          "POST /api/admissions/care-context": 3,
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/admissions/consultations/:id/history": 4
+        },
+        "cargasDelHistorial": 4,
+        "cambiosDeDisabled": 56,
+        "nodoObservadoConservado": false,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": false,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          349,
+          349
+        ],
+        "animacionesReiniciadas": 0
+      },
+      "Documentos": {
+        "peticiones": {
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/bilateral-invitations/linked-patients": 2,
+          "GET /api/bilateral-invitations/care-context": 2,
+          "POST /api/admissions/care-context": 2,
+          "GET /api/admissions/consultations/:id/interview": 2
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 0,
+        "nodoObservadoConservado": false,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": true,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          0,
+          0
+        ],
+        "animacionesReiniciadas": 0
+      }
+    }
+  },
+  "despuesProfesional": {
+    "duracionPorPestanaMs": 34000,
+    "navegaciones": 1,
+    "httpOJavaScriptInesperados": [],
+    "pestanas": {
+      "Resumen": {
+        "peticiones": {
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/bilateral-invitations/linked-patients": 2,
+          "POST /api/admissions/care-context": 2
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 0,
+        "nodoObservadoConservado": true,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": true,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          0,
+          0
+        ],
+        "animacionesReiniciadas": 0
+      },
+      "Notas": {
+        "peticiones": {
+          "GET /api/bilateral-invitations/linked-patients": 3,
+          "POST /api/admissions/care-context": 3,
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/admissions/consultations/:id/history": 4
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 0,
+        "nodoObservadoConservado": true,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": true,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          776,
+          776
+        ],
+        "animacionesReiniciadas": 0,
+        "pagina": "Página 2"
+      },
+      "Citas": {
+        "peticiones": {
+          "GET /api/bilateral-invitations/linked-patients": 3,
+          "POST /api/admissions/care-context": 3,
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/admissions/consultations/:id/history": 4
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 0,
+        "nodoObservadoConservado": true,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": true,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          258,
+          258
+        ],
+        "animacionesReiniciadas": 0
+      },
+      "Documentos": {
+        "peticiones": {
+          "GET /api/admissions/consultations/:id": 5,
+          "GET /api/bilateral-invitations/linked-patients": 3,
+          "POST /api/admissions/care-context": 3,
+          "GET /api/admissions/consultations/:id/interview": 2
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 0,
+        "nodoObservadoConservado": true,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": true,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          0,
+          0
+        ],
+        "animacionesReiniciadas": 0
+      }
+    }
+  },
+  "despuesPacienteMovil": {
+    "duracionPorPestanaMs": 34000,
+    "navegaciones": 1,
+    "httpOJavaScriptInesperados": [],
+    "pestanas": {
+      "Citas": {
+        "peticiones": {
+          "GET /api/admissions/consultations/:id": 4,
+          "GET /api/admissions/consultations/:id/history": 4,
+          "POST /api/admissions/care-context": 2
+        },
+        "cargasDelHistorial": 0,
+        "cambiosDeDisabled": 0,
+        "nodoObservadoConservado": true,
+        "fichaYPestañaConservadas": true,
+        "focoConservado": true,
+        "expansionConservada": true,
+        "desplazamientoPx": [
+          832,
+          832
+        ],
+        "animacionesReiniciadas": 0
+      }
+    }
+  }
+}

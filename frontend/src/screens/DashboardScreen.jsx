@@ -323,7 +323,7 @@ export default function DashboardScreen({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-4">
+        <div className="app-card-grid">
           {!hasLegacyRelationship && (
             <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 md:p-5 shadow-sm">
               <h3 className="text-sm font-medium text-indigo-700">Cuenta personal</h3>
@@ -552,7 +552,7 @@ export default function DashboardScreen({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="app-card-grid">
         <div className="bg-white p-4 md:p-5 rounded-xl shadow-sm border border-gray-100 transition hover:shadow-md">
           <div className="flex items-center justify-between">
             <h3 className="text-gray-500 font-medium text-sm md:text-base">Pacientes</h3>

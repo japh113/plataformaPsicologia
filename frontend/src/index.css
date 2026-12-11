@@ -1,3 +1,112 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    --paper: 252 250 248;
+    --warm-50: 244 241 239;
+    --warm-100: 238 233 231;
+    --warm-200: 229 221 221;
+    --warm-300: 203 191 195;
+    --warm-400: 158 144 152;
+    --warm-500: 112 100 109;
+    --warm-600: 98 87 96;
+    --warm-700: 76 66 76;
+    --warm-800: 55 46 56;
+    --warm-900: 41 36 44;
+    --warm-950: 27 22 30;
+    --plum-50: 248 239 246;
+    --plum-100: 241 228 237;
+    --plum-200: 229 205 223;
+    --plum-300: 202 163 193;
+    --plum-400: 170 114 159;
+    --plum-500: 136 75 126;
+    --plum-600: 112 52 104;
+    --plum-700: 105 54 95;
+    --plum-800: 84 37 78;
+    --plum-900: 66 27 61;
+    --plum-950: 47 18 43;
+    --sage-50: 242 244 233;
+    --sage-100: 233 237 220;
+    --sage-200: 215 223 194;
+    --sage-300: 182 197 153;
+    --sage-400: 143 160 108;
+    --sage-500: 124 140 89;
+    --sage-600: 97 114 68;
+    --sage-700: 78 94 53;
+    --sage-800: 64 78 43;
+    --sage-900: 48 61 33;
+    --sage-950: 33 46 23;
+    --app-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --app-gutter: clamp(1rem, 1.6vw, 2rem);
+    --app-reading-width: 64rem;
+    --app-editor-width: 48rem;
+    --app-auth-width: 72rem;
+    --app-time: 185ms;
+    --app-shift: cubic-bezier(.2, .75, .3, 1);
+    --app-primary: linear-gradient(170deg, rgb(var(--plum-500)), rgb(var(--plum-800)));
+  }
+
+  body {
+    margin: 0;
+    background: rgb(var(--warm-50));
+    color: rgb(var(--warm-900));
+    font-family: var(--app-font);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--plum-700));
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .app-sidebar { background: linear-gradient(165deg, rgb(var(--paper)), rgb(var(--warm-100))); }
+  .app-main { background: rgb(var(--warm-50)); }
+  .app-layout-wide { width: 100%; min-width: 0; }
+  .app-layout-inset { padding-inline: var(--app-gutter); }
+  .app-layout-centered { width: 100%; max-inline-size: 84rem; min-width: 0; margin-inline: auto; }
+  .app-layout-reading, .app-layout-auth { width: 100%; min-width: 0; margin-inline: auto; }
+  .app-layout-reading { max-inline-size: var(--app-reading-width); }
+  .app-layout-auth { max-inline-size: var(--app-auth-width); }
+  .app-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--app-card-min, 17rem)), 1fr));
+    gap: var(--app-card-gap, 1rem);
+    min-width: 0;
+  }
+  .app-card-grid--bounded {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--app-card-gap, 1rem);
+  }
+  .app-card-grid--bounded > * {
+    flex: 1 1 min(100%, var(--app-card-min, 20rem));
+    min-width: 0;
+    max-inline-size: var(--app-card-max, 32rem);
+  }
+  .app-brand { width: 10.8rem; height: auto; object-fit: contain; object-position: left; }
+  .app-login { background: linear-gradient(135deg, rgb(var(--warm-50)), rgb(var(--plum-50)), rgb(var(--warm-50))); }
+  .app-login-intro { background: linear-gradient(155deg, rgb(var(--paper)), rgb(var(--plum-100))); }
+  .app-feedback { animation: interface-enter var(--app-time) var(--app-shift) both; }
+  .app-nav-button { transition: background-color var(--app-time), color var(--app-time), box-shadow var(--app-time); }
+  .app-nav-button[aria-current] { background: rgb(var(--plum-100)); box-shadow: inset 0 0 0 1px rgb(var(--plum-200) / .5); }
+}
+
+@keyframes interface-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 47.99rem) {
+  .app-brand { width: 9rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
