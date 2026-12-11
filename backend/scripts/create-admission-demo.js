@@ -59,12 +59,13 @@ try{
     if (continuity) {
       const extended = await validateAdmission('bp4','bq5');
       if (withWorkspaceFixtures) {
-        await seedConsultationWorkspace(client, { ...extended, longHistory: true, agenda });
-        await seedConsultationWorkspace(client, { ...await validateAdmission('bp4','bq6'), agenda });
+        await seedConsultationWorkspace(client, { ...extended, longHistory: true, agenda, todayHour:'09:00' });
+        await seedConsultationWorkspace(client, { ...await validateAdmission('bp4','bq6'), agenda, todayHour:'16:00' });
+        if (agenda) await seedConsultationWorkspace(client, { ...await validateAdmission('bp3','bq5'), agenda, futureOffset:6 });
       }
     }
   }
-  if((await client.query("SELECT count(*)::int n FROM care_relationships")).rows[0].n!==0||(await client.query("SELECT count(*)::int n FROM clinical_episodes WHERE status<>'prepared'")).rows[0].n!==(withWorkspaceFixtures?2:0))throw new Error('Demo isolation assertion failed');
+  if((await client.query("SELECT count(*)::int n FROM care_relationships")).rows[0].n!==0||(await client.query("SELECT count(*)::int n FROM clinical_episodes WHERE status<>'prepared'")).rows[0].n!==(agenda?3:withWorkspaceFixtures?2:0))throw new Error('Demo isolation assertion failed');
   const initial=(await client.query('SELECT risk_level,professional_context,technical_author_user_id FROM episode_private_record_versions WHERE episode_id=$1',[prepared.episodeId])).rows;
   if(initial.length!==1||initial[0].risk_level!=='unevaluated'||initial[0].professional_context!==''||initial[0].technical_author_user_id!==null)throw new Error('Empty private record assertion failed');
   if(withWorkspaceFixtures) console.log('Expediente ficticio: bp4 atiende a bq5 y bq6. bp1 y bq1 conservan una entrevista por aceptar.');

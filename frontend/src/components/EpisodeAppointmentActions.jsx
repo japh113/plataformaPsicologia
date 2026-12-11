@@ -2,7 +2,9 @@ import { useId, useRef, useState } from 'react';
 import { CalendarClock, History } from 'lucide-react';
 import { firstAppointmentStatus, hasEpisodeAppointmentActions } from '../mappers/appointments';
 import { SensitiveAction } from './CareDisclosure';
-import { TemporalDatePicker, TemporalSelect } from './TemporalPicker';
+import { InlineDatePicker } from './TemporalPicker';
+import AgendaTimeSlots from './AgendaTimeSlots';
+import { useAgendaSlotSelection } from './useAgendaSlotSelection';
 import { agendaToday, appointmentZoneLabel } from './episodeWorkspaceDates';
 import { useCareRead } from './useCareRead';
 import { useAgendaWrites } from './useAgendaWrites';
@@ -14,36 +16,30 @@ function Reschedule({ appointment, path, submit, disabled, error }) {
   const dialog = useRef(null);
   const trigger = useRef(null);
   const id = useId();
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const slots = useCareRead(date ? path + '/slots?' + new URLSearchParams({ date, appointmentId: appointment.id }) : null);
-  const selected = slots.data?.times?.includes(time);
+  const [open, setOpen] = useState(false);
+  const fields = useAgendaSlotSelection(open ? path : null, '', appointment.id);
   return <>
     <button ref={trigger} type="button" className="care-button" disabled={disabled}
-      onClick={() => { setDate(appointmentDay); setTime(''); dialog.current.showModal(); }}>
+      onClick={() => { fields.changeDate(appointmentDay); setOpen(true); dialog.current.showModal(); }}>
       <CalendarClock size={16} aria-hidden="true" /> Reprogramar
     </button>
-    <dialog ref={dialog} aria-labelledby={id} className="care-dialog w-[min(32rem,calc(100%-2rem))] rounded-2xl p-5 shadow-xl backdrop:bg-slate-950/55"
-      onClose={() => { setDate(''); trigger.current?.focus(); }}>
+    <dialog ref={dialog} aria-labelledby={id} className="care-dialog agenda-operation-dialog"
+      onClose={() => { setOpen(false); fields.changeDate(''); trigger.current?.focus(); }}>
       <form className="space-y-4" onSubmit={async event => {
         event.preventDefault();
-        if (!selected || disabled) return;
-        if (await submit('reschedule', { date, time, timeZone: slots.data.timeZone })) dialog.current?.close();
-        else { setTime(''); void slots.reload(); }
+        if (!fields.selection || disabled) return;
+        if (await submit('reschedule', fields.selection)) dialog.current?.close();
+        else fields.reload();
       }}>
         <h3 id={id} className="text-lg font-bold">Reprogramar cita</h3>
+        <div className="agenda-consultation-kind"><strong>{appointment.kind === 'follow_up' ? 'Consulta de seguimiento' : 'Primera consulta'}</strong><span>60 minutos</span></div>
         <p>El turno del {appointment.date} a las {appointment.time} ({appointmentZoneLabel(appointment.timeZone)}) se liberará al confirmar el nuevo horario.</p>
-        <TemporalDatePicker label="Nueva fecha" value={date} onChange={value => { setDate(value); setTime(''); }} />
-        {slots.loading && <p role="status">Consultando horarios…</p>}
-        {slots.error && <p role="alert">{slots.error} <button type="button" className="care-button" onClick={() => void slots.reload()}>Actualizar</button></p>}
-        {slots.data && <p className="care-muted">Zona del nuevo horario · {appointmentZoneLabel(slots.data.timeZone)}</p>}
-        {slots.data?.times.length === 0 && <p className="care-empty">No hay otro turno disponible para esta fecha. Revisa la disponibilidad o elige otro día.</p>}
-        {Boolean(slots.data?.times.length) && <TemporalSelect label="Nueva hora" value={selected ? time : ''}
-          options={['', ...slots.data.times].map(value => [value, value || 'Elige una hora'])} onChange={setTime} />}
+        {open && <><InlineDatePicker label="Nueva fecha" value={fields.date} onChange={fields.changeDate} />
+          <AgendaTimeSlots selection={fields} empty="No hay otro turno disponible para esta fecha. Elige otro día." /></>}
         {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="agenda-dialog-actions">
           <button type="button" className="care-button" onClick={() => dialog.current.close()}>Volver</button>
-          <button type="submit" className="care-button care-button--primary" disabled={disabled || !selected}>Confirmar reprogramación</button>
+          <button type="submit" className="care-button care-button--primary" disabled={disabled || !fields.selection}>Confirmar reprogramación</button>
         </div>
       </form>
     </dialog>

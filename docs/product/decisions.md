@@ -661,6 +661,18 @@ La primera iteración llevaba a secciones dentro de una página y aplicaba la pa
 
 En 4.5 se evaluarán las opciones Vista amplia, Espacio de trabajo y Automática como preferencia personal de Agenda. El control temporal de este bloque vive en memoria.
 
+#### Consolidación UX de Agenda e Inicio aprobada para el Draft #96
+
+- **A. Agendar cita.** El profesional selecciona al paciente mediante el identificador autorizado de la atención. Agendar y reprogramar comparten el calendario integrado y la cuadrícula de horas confirmadas, con zona, tipo y duración cuando corresponden.
+- **B. Agenda.** La vista amplia conserva la prioridad. La fecha se elige en el calendario y se puede retirar al pulsar nuevamente el día o quitar su etiqueta.
+- **C. Configurar agenda.** La zona horaria, la disponibilidad semanal, las excepciones y el diseño se agrupan en un solo acceso. Se denomina Vista con panel lateral a la alternativa temporal. Sus componentes y lectores se comparten con Vista amplia.
+- **D. Indicadores y filtros.** Seleccionar varios estados muestra sus alternativas. La fecha y demás criterios independientes se aplican conjuntamente. Las etiquetas permiten reconocer y retirar los filtros.
+- **E. Paginación.** El listado usa el conjunto autorizado del período y mantiene el calendario y sus totales independientes de la página que se muestra.
+- **F. Agenda anterior.** Las capacidades activas tienen un acceso secundario. La disponibilidad y las excepciones permanecen en Configurar agenda.
+- **G. Inicio.** El profesional dispone de agenda de hoy, documentación por atender, próximas consultas y accesos directos. El paciente ve sus próximas consultas y accesos a Mi atención y Mis citas.
+
+La personalización persistente y el diseño de Inicio y Agenda se evaluarán en 4.5. La lista de espera por episodio corresponde al bloque 2.
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.

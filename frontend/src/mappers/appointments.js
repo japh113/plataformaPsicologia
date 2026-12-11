@@ -248,7 +248,7 @@ export function getFirstCalendarAppointments(consultations, assignments) {
         fecha: slot.date, hora24: slot.time, hora: toDisplayHour(slot.time),
         estado: backendToUiStatusMap[slot.status], statusLabel: firstAppointmentStatus(slot),
         ...(slot.kind ? { episodeAppointment: {
-          id: slot.id, date: slot.date, time: slot.time, status: slot.status, upcoming: slot.upcoming === true,
+          id: slot.id, date: slot.date, time: slot.time, kind: slot.kind, status: slot.status, upcoming: slot.upcoming === true,
           canCancel: slot.canCancel === true, canComplete: slot.canComplete === true, needsResolution: slot.needsResolution === true,
           ...(slot.startsAt && { startsAt: slot.startsAt }), ...(slot.timeZone && { timeZone: slot.timeZone }),
           ...(slot.bookingTimeZone && {

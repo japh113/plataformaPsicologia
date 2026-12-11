@@ -18,3 +18,21 @@ export function agendaCounts(slots, complete) {
   }
   return counts;
 }
+
+export function agendaPage(total, size, offset, targetIndex = -1) {
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(pageCount - 1, Math.floor((targetIndex >= 0 ? targetIndex : offset) / size));
+  return { page, pageCount, firstRow: page * size };
+}
+
+export function agendaDocumentation(rows, incomplete) {
+  let pending = 0;
+  let unknown = incomplete;
+  for (const row of rows) {
+    if (row.status !== 'active') continue;
+    const count = row.workspace?.documentationPending;
+    if (Number.isSafeInteger(count) && count >= 0) pending += count;
+    else unknown = true;
+  }
+  return { pending, unknown };
+}

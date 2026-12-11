@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
-import { CalendarPlus } from 'lucide-react';
+import { CalendarPlus, X } from 'lucide-react';
 import EpisodeBookingForm from './EpisodeBookingForm';
-import { TemporalSelect } from './TemporalPicker';
+import { PatientPicker } from './TemporalPicker';
 import { useAgendaWrites } from './useAgendaWrites';
 import { useCareRead } from './useCareRead';
 
@@ -33,25 +33,25 @@ export default function AgendaBooking({ options, incomplete, selectedDate, onCha
     }
   }
   return <>
-    <button ref={trigger} type="button" className="care-button care-button--primary" onClick={() => dialog.current.showModal()}>
-      <CalendarPlus size={17} aria-hidden="true" /> Reservar por atención
+    <button ref={trigger} type="button" className="care-button care-button--primary" disabled={!writes} onClick={() => dialog.current.showModal()}>
+      <CalendarPlus size={17} aria-hidden="true" /> Agendar cita
     </button>
     <dialog ref={dialog} aria-labelledby={id} onClose={() => { setAssignment(''); setError(''); trigger.current?.focus(); }}
-      className="care-dialog w-[min(35rem,calc(100%-2rem))] space-y-4 rounded-2xl p-5 shadow-xl backdrop:bg-slate-950/55">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={id} className="text-lg font-bold">Reservar por atención</h3>
-        <button type="button" className="care-button" onClick={() => dialog.current.close()}>Cerrar</button>
-      </div>
-      {incomplete && <p role="status" className="care-muted">Hay atenciones por confirmar. Solo se muestran las disponibles en esta consulta.</p>}
-      {options.length ? <TemporalSelect label="Atención" value={assignment}
-        options={[[ '', 'Elige una atención' ], ...options.map(row => [row.id, row.patientName])]}
+      className="care-dialog agenda-operation-dialog space-y-4">
+      <header className="agenda-dialog-header">
+        <CalendarPlus size={24} aria-hidden="true" />
+        <div><h3 id={id}>Agendar cita</h3><p className="care-muted">Selecciona un paciente y un horario disponible.</p></div>
+        <button type="button" className="care-button care-button--quiet" aria-label="Cerrar" onClick={() => dialog.current.close()}><X size={19} aria-hidden="true" /></button>
+      </header>
+      {incomplete && <p role="status" className="care-muted">Hay pacientes con disponibilidad por confirmar.</p>}
+      {options.length ? <PatientPicker value={assignment} options={options.map(row => [row.id, row.patientName])}
         onChange={value => { setAssignment(value); setError(''); }} />
-        : <p className="care-empty">No hay atenciones con reserva disponible.</p>}
+        : !incomplete && <p className="care-empty">No hay pacientes con reserva disponible.</p>}
       {read.loading && <p role="status">Verificando la atención…</p>}
-      {read.error && <p role="alert">{read.error}</p>}
+      {read.error && <p role="alert">{read.error} <button type="button" className="care-button" onClick={() => void read.reload()}>Verificar de nuevo</button></p>}
       {read.data && (read.data.canBook
         ? <EpisodeBookingForm key={assignment} assignmentId={assignment} timeZone={read.data.agendaTimeZone}
-          initialDate={selectedDate} followUp={read.data.appointment?.status === 'completed'} busy={busy} onBook={book} />
+          initialDate={selectedDate} followUp={read.data.appointment?.status === 'completed'} busy={busy} onBook={book} onClose={() => dialog.current.close()} />
         : <p className="care-empty">Esta atención ya no permite reservar. Actualiza Agenda.</p>)}
       {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
     </dialog>

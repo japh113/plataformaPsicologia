@@ -2,7 +2,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { fingerprint } from '../src/modules/admission/admission.policy.js';
 
-export async function seedConsultationWorkspace(client, { professional, patient, episodeId, assignmentId, longHistory, agenda }) {
+export async function seedConsultationWorkspace(client, { professional, patient, episodeId, assignmentId, longHistory, agenda, todayHour, futureOffset = 5 }) {
   const restricted = new pg.Client({ connectionString: process.env.ADMISSION_DATABASE_URL });
   await restricted.connect();
   try {
@@ -27,8 +27,8 @@ export async function seedConsultationWorkspace(client, { professional, patient,
     await run(professional, 'activate', { consentId: (await run(patient, 'status')).consentId });
 
     const { rows: [{ day, next, later }] } = await client.query(`SELECT d::text AS day,
-      (d+5)::text AS next, (d+12)::text AS later FROM (SELECT
-        (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date AS d) clock`);
+      (d+$1::integer)::text AS next, (d+12)::text AS later FROM (SELECT
+        (clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date AS d) clock`, [futureOffset]);
     const first = (await client.query('SELECT ($1::date-$2::integer)::text AS d',[day,longHistory ? 1 : 90])).rows[0].d;
     const { rows: [{ owner }] } = await client.query(`SELECT
       proowner::regrole::text AS owner FROM pg_proc WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
@@ -60,6 +60,24 @@ export async function seedConsultationWorkspace(client, { professional, patient,
       slot = await run(professional, 'book', { date: first, time: longHistory ? '10:00' : '15:00' });
     }
     await run(professional, 'complete', { appointmentId: slot.appointmentId });
+    if (agenda && todayHour) {
+      let todaySlot;
+      await client.query('BEGIN');
+      try {
+        await client.query("SELECT set_config('role',$1,true)", [owner]);
+        const inserted = await client.query(`INSERT INTO public.consultation_appointments
+          (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+          VALUES ($1,$2,$3,$4,$5,'follow_up','America/Los_Angeles',public.consultation_schedule_instant($4,$5))
+          RETURNING id,starts_at+interval '60 minutes'<=clock_timestamp() AS ended`,
+        [episodeId, patient, professional, day, todayHour]);
+        todaySlot = inserted.rows[0];
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+      if (todaySlot.ended) await run(professional, 'complete', { appointmentId: todaySlot.id });
+    }
     if (!longHistory) {
       if (agenda) await run(professional, 'book', { date: next, time: '15:00' });
       return;

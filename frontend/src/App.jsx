@@ -1048,8 +1048,8 @@ export default function App({onRestrictedSession}) {
     setVistaActiva('notas');
   };
 
-  const abrirAgenda = (date = '') => {
-    setAppointmentsViewContext({ date, nonce: Date.now() });
+  const abrirAgenda = (date = '', openConfiguration = false) => {
+    setAppointmentsViewContext({ date, openConfiguration, nonce: Date.now() });
     navigateFromMenu('appointments');
   };
 
@@ -1960,6 +1960,10 @@ export default function App({onRestrictedSession}) {
           currentUser={currentUser}
           episodeAgenda={dashboardAgenda}
           onOpenCare={() => navigateFromMenu(isPsychologist ? 'my-patients' : 'my-care')}
+          onOpenSpecificCare={openCareFromCalendar}
+          onConfigureAgenda={() => abrirAgenda('', true)}
+          onAppointmentChange={refreshEpisodeAppointments}
+          legacyUnknown={legacyCalendarUnknown}
           bilateralInvitationsEnabled={patientCare}
           directoryEnabled={directoryEnabled}
           patients={pacientes}

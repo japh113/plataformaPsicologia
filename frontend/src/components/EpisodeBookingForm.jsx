@@ -1,29 +1,22 @@
-import { useState } from 'react';
-import { TemporalDatePicker, TemporalSelect } from './TemporalPicker';
-import { useCareRead } from './useCareRead';
-import { agendaToday, appointmentZoneLabel } from './episodeWorkspaceDates';
+import AgendaTimeSlots from './AgendaTimeSlots';
+import { InlineDatePicker } from './TemporalPicker';
+import { agendaToday } from './episodeWorkspaceDates';
+import { useAgendaSlotSelection } from './useAgendaSlotSelection';
 
-export default function EpisodeBookingForm({ assignmentId, timeZone, initialDate, onBook, busy, followUp }) {
-  const [date, setDate] = useState(() => initialDate || agendaToday(new Date(), timeZone));
-  const [time, setTime] = useState('');
-  const slots = useCareRead(date
-    ? '/admissions/consultations/' + assignmentId + '/slots?' + new URLSearchParams({ date }) : null);
-  const selected = slots.data?.times.includes(time);
+export default function EpisodeBookingForm({ assignmentId, timeZone, initialDate, onBook, busy, followUp, onClose }) {
+  const fields = useAgendaSlotSelection('/admissions/consultations/' + assignmentId, initialDate || agendaToday(new Date(), timeZone));
   return <form className="space-y-3" onSubmit={event => {
     event.preventDefault();
-    if (selected && !busy) void onBook({ date, time, timeZone: slots.data.timeZone });
+    if (fields.selection && !busy) void onBook(fields.selection);
   }}>
-    <TemporalDatePicker label={followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita'}
-      value={date} onChange={value => { setDate(value); setTime(''); }} />
-    {slots.loading && <p role="status">Consultando horarios…</p>}
-    {slots.error && <div className="space-y-2"><p role="alert">{slots.error}</p>
-      <button type="button" className="care-button" onClick={() => void slots.reload()}>Actualizar horarios</button></div>}
-    {slots.data && <p className="care-muted">Horarios de 60 minutos · {appointmentZoneLabel(slots.data.timeZone)}</p>}
-    {slots.data?.times.length === 0 && <p className="care-empty">No hay turnos disponibles en esta fecha.</p>}
-    {Boolean(slots.data?.times.length) && <TemporalSelect label="Hora de inicio"
-      value={selected ? time : ''} options={['', ...slots.data.times].map(value => [value, value || 'Elige una hora'])} onChange={setTime} />}
-    <button type="submit" className="care-button care-button--primary" disabled={!selected || busy}>
-      {busy ? 'Verificando…' : followUp ? 'Reservar cita de seguimiento' : 'Reservar primera cita'}
-    </button>
+    <div className="agenda-consultation-kind"><strong>{followUp ? 'Consulta de seguimiento' : 'Primera consulta'}</strong><span>60 minutos</span></div>
+    <InlineDatePicker label="Fecha de la consulta" value={fields.date} onChange={fields.changeDate} />
+    <AgendaTimeSlots selection={fields} />
+    <div className="agenda-dialog-actions">
+      {onClose && <button type="button" className="care-button" onClick={onClose}>Cancelar</button>}
+      <button type="submit" className="care-button care-button--primary" disabled={!fields.selection || busy}>
+        {busy ? 'Verificando…' : 'Confirmar cita'}
+      </button>
+    </div>
   </form>;
 }
