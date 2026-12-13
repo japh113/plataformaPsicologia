@@ -804,19 +804,28 @@ async function main() {
     await button(patient, 'Retirar consentimiento de entrevista').click();
     const revoke = patient.getByRole('dialog', { name: 'Retirar consentimiento de entrevista' });
     const consultationPath = '/api/admissions/consultations/' + directedInterview.id;
+    const withdrawalPath = '/api/admissions/consultations/withdrawals';
     let revoked = false;
     const readsAfterRevocation = [];
+    const withdrawalReads = new Set();
     const recordRevocation = response => {
-      if (new URL(response.url()).pathname === consultationPath + '/revoke-admission' && response.ok()) revoked = true;
+      if (response.request().method() === 'POST'
+        && new URL(response.url()).pathname === consultationPath + '/revoke-admission' && response.ok()) revoked = true;
     };
     const recordRevokedReads = request => {
-      if (revoked && request.method() === 'GET' && new URL(request.url()).pathname === consultationPath) readsAfterRevocation.push(request.method());
+      if (!revoked || request.method() !== 'GET') return;
+      const path = new URL(request.url()).pathname;
+      if (path === consultationPath) readsAfterRevocation.push(request.method());
+      if (path === withdrawalPath) withdrawalReads.add(request);
     };
     patient.on('response', recordRevocation);
     patient.on('request', recordRevokedReads);
-    const withdrawalReferences = patient.waitForResponse(response =>
-      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/admissions/consultations/withdrawals')
-      .then(async response => ({ status: response.status(), body: await response.json() }));
+    // The context refresh can abort a withdrawal read after its headers arrive.
+    const withdrawalReferences = patient.waitForEvent('requestfinished', request => withdrawalReads.has(request))
+      .then(async request => {
+        const response = await request.response();
+        return { status: response.status(), body: await response.json() };
+      });
     await button(revoke, 'Confirmar').click();
     const references = await withdrawalReferences;
     assert.equal(references.status, 200);
