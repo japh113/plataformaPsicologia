@@ -1,6 +1,9 @@
 import AgendaAppointmentRow from '../components/AgendaAppointmentRow';
 import { agendaCounts, agendaPage, agendaStatus } from '../utils/agendaIndicators';
 import AgendaConfiguration from '../components/AgendaConfiguration';
+import { ScheduleExceptions, WeeklySchedule } from '../components/AgendaAvailabilityPanels';
+import { PatientAgendaLayout } from '../components/AgendaLayoutOptions';
+import CarePageHeader from '../components/CarePageHeader';
 import AgendaBooking from '../components/AgendaBooking';
 import { TemporalDatePicker, TemporalSelect } from '../components/TemporalPicker';
 import { agendaDate, appointmentLocalTime, appointmentZoneLabel } from '../components/episodeWorkspaceDates';
@@ -9,7 +12,7 @@ import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { getFirstCalendarAppointments } from '../mappers/appointments';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EpisodeAppointmentActions } from '../components/EpisodeAppointmentActions';
-import { Calendar, CalendarCheck, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Repeat2, Save, Trash2, Users, X } from 'lucide-react';
+import { Calendar, CalendarCheck, CalendarPlus, CalendarX, Check, ChevronLeft, ChevronRight, Clock3, Pencil, Plus, Repeat2, Save, Trash2, UserRoundX, Users, X } from 'lucide-react';
 import {
   addDaysToDateString,
   buildAppointmentSlotKey,
@@ -67,9 +70,10 @@ import {
 } from './appointmentsScreen.helpers';
 import InlineNotice from '../components/shared/InlineNotice';
 
-const agendaStatusOptions = [
-  ['todos', 'Todos los estados'], ['programada', 'Programadas'], ['transcurrida', 'Pendientes de asistencia'],
-  ['resolucion', 'Por resolver'], ['completada', 'Completadas'], ['cancelada', 'Canceladas'], ['no asistio', 'Inasistencias'],
+const secondaryAgendaStatuses = [
+  ['transcurrida', 'Pendientes de asistencia', Clock3],
+  ['cancelada', 'Canceladas', CalendarX],
+  ['no asistio', 'Inasistencias', UserRoundX],
 ];
 const agendaIndicators = [
   ['programada', 'Programadas', Calendar, 'appointment'],
@@ -189,6 +193,9 @@ export default function AppointmentsScreen({
   const [listOffset, setListOffset] = useState(viewContext?.listOffset ?? 0);
   const agendaScreen = useRef(null);
   const configurationTrigger = useRef(null);
+  const exceptionDraftStarted = useRef(false);
+  const [settingsPanel, setSettingsPanel] = useState(viewContext?.openConfiguration ? 'menu' : null);
+  const [exceptionIntention, setExceptionIntention] = useState('day');
   const [agendaWidth, setAgendaWidth] = useState(0);
   useLayoutEffect(() => {
     const element = agendaScreen.current;
@@ -209,7 +216,7 @@ export default function AppointmentsScreen({
   const [hoveredDate, setHoveredDate] = useState('');
   const [editingExceptionDate, setEditingExceptionDate] = useState('');
   const [exceptionForm, setExceptionForm] = useState(createEmptyExceptionForm());
-  const [exceptionRangeForm, setExceptionRangeForm] = useState({ startDate: todayDate, endDate: todayDate });
+  const [exceptionRangeForm, setExceptionRangeForm] = useState({ startDate: initialSelectedDate || todayDate, endDate: initialSelectedDate || todayDate });
   const [editingExceptionRange, setEditingExceptionRange] = useState(null);
   const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
   const [isWaitlistModalOpen, setIsWaitlistModalOpen] = useState(false);
@@ -643,7 +650,8 @@ export default function AppointmentsScreen({
     resetWaitlistForm(todayDate);
   };
   const closeAvailabilityModal = () => {
-    setIsAvailabilityModalOpen(false);
+    if (agendaSettings) setSettingsPanel('menu');
+    else setIsAvailabilityModalOpen(false);
     onDismissAvailabilityError?.();
   };
   const resetExceptionRangeForm = (date = selectedDate || todayDate) => {
@@ -653,7 +661,7 @@ export default function AppointmentsScreen({
   };
   const resetExceptionForm = () => {
     setEditingExceptionDate('');
-    setExceptionForm(createEmptyExceptionForm(selectedDate || todayDate));
+    setExceptionForm({ ...createEmptyExceptionForm(selectedDate || todayDate), isUnavailable: Boolean(agendaSettings) && exceptionIntention === 'day' });
     onDismissAvailabilityExceptionError?.();
   };
   const openExceptionsModal = () => {
@@ -661,8 +669,18 @@ export default function AppointmentsScreen({
     resetExceptionRangeForm(selectedDate || todayDate);
     setIsExceptionsModalOpen(true);
   };
+  const openSettingsPanel = panel => {
+    if (panel === 'exceptions' && !exceptionDraftStarted.current) {
+      exceptionDraftStarted.current = true;
+      resetExceptionForm();
+      resetExceptionRangeForm();
+    }
+    setSettingsPanel(panel);
+    if (panel !== 'exceptions') closeConfirmationModal();
+  };
   const closeExceptionsModal = () => {
-    setIsExceptionsModalOpen(false);
+    if (agendaSettings) setSettingsPanel('menu');
+    else setIsExceptionsModalOpen(false);
     resetExceptionForm();
     resetExceptionRangeForm(todayDate);
     onDismissAvailabilityExceptionError?.();
@@ -1035,12 +1053,14 @@ export default function AppointmentsScreen({
     setExceptionForm((current) => ({ ...current, blocks: current.blocks.map((block) => block.id !== blockId ? block : { ...block, [field]: value }) }));
   };
   const handleEditException = (exception) => {
+    setExceptionIntention(exception.isUnavailable ? 'day' : 'special');
     resetExceptionRangeForm(exception.date);
     setEditingExceptionDate(exception.date);
     setExceptionForm(normalizeExceptionForm(exception));
     onDismissAvailabilityExceptionError?.();
   };
   const handleEditExceptionRange = (range) => {
+    setExceptionIntention('range');
     resetExceptionForm();
     setEditingExceptionRange(range);
     setExceptionRangeForm({ startDate: range.startDate, endDate: range.endDate });
@@ -1051,11 +1071,14 @@ export default function AppointmentsScreen({
     if (!exceptionForm.date) return;
     const wasSaved = await onUpsertAvailabilityException({
       date: exceptionForm.date,
-      isUnavailable: Boolean(exceptionForm.isUnavailable),
-      blocks: exceptionForm.isUnavailable ? [] : exceptionForm.blocks.map((block) => ({ startTime: block.startTime, endTime: block.endTime })),
+      isUnavailable: agendaSettings ? exceptionIntention === 'day' : Boolean(exceptionForm.isUnavailable),
+      blocks: (agendaSettings ? exceptionIntention === 'day' : exceptionForm.isUnavailable) ? [] : exceptionForm.blocks.map((block) => ({ startTime: block.startTime, endTime: block.endTime })),
     });
     if (wasSaved) {
-      closeExceptionsModal();
+      if (agendaSettings) {
+        resetExceptionForm();
+        setSettingsPanel('menu');
+      } else closeExceptionsModal();
     }
   };
   const handleDeleteException = async (date) => {
@@ -1094,7 +1117,10 @@ export default function AppointmentsScreen({
         endDate: exceptionRangeForm.endDate,
       });
     if (wasSaved) {
-      closeExceptionsModal();
+      if (agendaSettings) {
+        resetExceptionRangeForm();
+        setSettingsPanel('menu');
+      } else closeExceptionsModal();
     }
   };
   const handleDeleteExceptionRange = async (range) => {
@@ -1141,6 +1167,10 @@ export default function AppointmentsScreen({
       : 'Sin disponibilidad';
   const availabilityStartOptions = getAppointmentHourOptions(6, 21);
   const availabilityEndOptions = getAppointmentHourOptions(7, 22);
+  const settingsHourOptions = {
+    start: availabilityStartOptions.map(({ value }) => [value, value]),
+    end: availabilityEndOptions.map(({ value }) => [value, value]),
+  };
   const availableSlotsMessage =
     hasSameDayPatientConflict
       ? `Este paciente ya tiene una cita activa este dia a las ${sameDayPatientAppointment?.hora || ''}. Cancela o reprograma esa cita antes de agendar otra.`
@@ -1516,20 +1546,36 @@ export default function AppointmentsScreen({
         </div>
       )}
 
-      <div className="care-card agenda-header">
-        <div>
-          <h2 className="text-xl md:text-2xl font-bold text-gray-800">{isPsychologist ? consolidated ? 'Agenda' : 'Agenda de Citas' : 'Mis Citas'}</h2>
-          <p className="text-sm md:text-base text-gray-500">{isPsychologist ? 'Organiza tus citas y tu disponibilidad.' : 'Consulta tus próximas citas y tu historial.'}</p>
-        </div>
-        {agendaSettings && <div className="flex flex-wrap items-start gap-2">
+      <CarePageHeader title={isPsychologist ? consolidated ? 'Agenda' : 'Agenda de Citas' : 'Mis Citas'}
+        description={isPsychologist ? 'Organiza tus citas y tu disponibilidad.' : 'Consulta tus próximas citas y tu historial.'}
+        actions={agendaSettings ? <>
           <AgendaConfiguration layout={layout} onLayout={setLayout} revision={episodeCalendar?.revision}
-            onChange={onEpisodeAppointmentChange} onReviewConflict={reviewConflict} initiallyOpen={viewContext?.openConfiguration}
+            onChange={onEpisodeAppointmentChange} onReviewConflict={reviewConflict} panel={settingsPanel}
+            onPanel={openSettingsPanel}
             trigger={configurationTrigger} availabilityUnknown={legacyCalendarUnknown}
-            onAvailability={() => setIsAvailabilityModalOpen(true)} onExceptions={openExceptionsModal} />
+            busy={isSavingAvailability || isSavingAvailabilityException}
+            dismissConfirmation={confirmationModal ? closeConfirmationModal : undefined}
+            weekly={<WeeklySchedule entries={normalizedAvailabilityDraft} options={settingsHourOptions}
+              busy={isSavingAvailability} onBack={() => setSettingsPanel('menu')} onSave={handleSaveAvailability}
+              onAdd={handleAddAvailabilityBlock} onChange={handleAvailabilityBlockChange} onRemove={handleRemoveAvailabilityBlock}
+              notice={availabilityActionError && <InlineNotice tone="error" title={availabilityErrorMeta.title}
+                message={availabilityActionError} hint={availabilityErrorMeta.hint} onDismiss={onDismissAvailabilityError} />} />}
+            exceptions={<ScheduleExceptions intention={exceptionIntention} onIntention={value => { setExceptionIntention(value); onDismissAvailabilityExceptionError?.(); }}
+              options={settingsHourOptions} busy={isSavingAvailabilityException}
+              onBack={() => setSettingsPanel('menu')} form={exceptionForm} rangeForm={exceptionRangeForm}
+              rangeDays={exceptionRangeDayCount} editingDate={editingExceptionDate} editingRange={editingExceptionRange}
+              onDate={value => handleExceptionFieldChange('date', value)} onRangeDate={handleExceptionRangeFieldChange}
+              onAdd={handleAddExceptionBlock} onChange={handleExceptionBlockChange} onRemove={handleRemoveExceptionBlock}
+              onSaveDate={handleSaveException} onSaveRange={handleSaveExceptionRange}
+              blockedRanges={blockedExceptionRanges} specialDays={datedAvailabilityExceptions}
+              onEditDate={handleEditException} onEditRange={handleEditExceptionRange} onDeleteDate={handleDeleteException}
+              onDeleteRange={handleDeleteExceptionRange} onResetDate={resetExceptionForm} onResetRange={() => resetExceptionRangeForm()}
+              confirmation={confirmationModal} onCancelConfirmation={closeConfirmationModal}
+              notice={availabilityExceptionActionError && <InlineNotice tone="error" title={availabilityExceptionErrorMeta.title}
+                message={availabilityExceptionActionError} hint={availabilityExceptionErrorMeta.hint} onDismiss={onDismissAvailabilityExceptionError} />} />} />
           <AgendaBooking options={agendaSettings.options} incomplete={agendaSettings.incomplete}
             selectedDate={selectedDate} onChange={onEpisodeAppointmentChange} />
-        </div>}
-      </div>
+        </> : consolidated && !isPsychologist ? <PatientAgendaLayout layout={layout} onLayout={setLayout} /> : null} />
       {consolidated ? <>
         <section className="agenda-indicators" aria-label="Indicadores del período visible">
           {agendaIndicators.map(([value, label, Icon, tone]) => {
@@ -1542,11 +1588,18 @@ export default function AppointmentsScreen({
             </button>;
           })}
         </section>
+        <div className="agenda-secondary-filters" role="group" aria-label="Filtros secundarios de citas">
+          {secondaryAgendaStatuses.map(([value, label, icon]) => <button key={value} type="button"
+            className="care-filter-chip" aria-pressed={statusFilters.includes(value)} onClick={() => toggleStatus(value)}>
+            {React.createElement(icon, { size: 16, 'aria-hidden': true })}{label}
+            {counts && <strong>{counts[value] ?? 0}</strong>}
+          </button>)}
+        </div>
         <div className="agenda-filter-summary">
           {hasActiveFilters && <ul aria-label="Filtros activos" className="care-filter-chips">
             {selectedDate && <li><button type="button" className="care-filter-chip" aria-label="Quitar filtro de fecha" onClick={() => handleSelectDate('')}>
               {agendaDate(selectedDate)} <X size={14} aria-hidden="true" /></button></li>}
-            {agendaStatusOptions.filter(([value]) => statusFilters.includes(value)).map(([value, label]) =>
+            {agendaIndicators.filter(([value]) => statusFilters.includes(value)).map(([value, label]) =>
               <li key={value}><button type="button" className="care-filter-chip" aria-label={'Quitar filtro ' + label}
                 onClick={() => toggleStatus(value)}>{label} <X size={14} aria-hidden="true" /></button></li>)}
             {sessionCoverageFilter !== 'todos' && <li><button type="button" className="care-filter-chip" aria-label="Quitar filtro de documentación anterior"
@@ -1555,20 +1608,6 @@ export default function AppointmentsScreen({
               onClick={() => { setStatusFilter('todos'); setListOffset(0); }}>Pendientes anteriores <X size={14} aria-hidden="true" /></button></li>}
           </ul>}
           <div className="agenda-filter-actions">
-            <details className="agenda-appointment-menu" onKeyDown={event => {
-              if (event.key !== 'Escape') return;
-              event.stopPropagation();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }}>
-              <summary className="care-button care-button--quiet">Más estados <ChevronDown size={15} aria-hidden="true" /></summary>
-              <fieldset className="agenda-appointment-menu__panel agenda-other-statuses">
-                <legend className="sr-only">Otros estados de cita</legend>
-                {agendaStatusOptions.filter(([value]) => value !== 'todos' && !agendaIndicators.some(([indicator]) => indicator === value))
-                  .map(([value, label]) => <label key={value}><input type="checkbox" checked={statusFilters.includes(value)}
-                    onChange={() => toggleStatus(value)} /> {label}</label>)}
-              </fieldset>
-            </details>
             {hasActiveFilters && <button type="button" onClick={handleClearFilters} className="care-button care-button--quiet">Limpiar filtros</button>}
           </div>
         </div>
@@ -1914,7 +1953,7 @@ export default function AppointmentsScreen({
         </div>}
       </div>
 
-      {confirmationModal && (
+      {confirmationModal && settingsPanel !== 'exceptions' && (
         <ModalShell
           title={confirmationModal.title}
           description={confirmationModal.description}

@@ -215,12 +215,23 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
     </div>
     <CareDisclosure label="Gestionar atención"
       caption="Retirar consentimientos o terminar la vinculación" icon={Settings2} initialOpen={managementOpen} onOpenChange={setManagementOpen}>
-      {!completed && item.state !== 'revoked' && <CareInterview item={item} professional={professional} completed={completed}
-        consultation={status} onChange={restoreState} panel="management" />}
-      <div ref={setManagementTarget} />
-      {!professional && firstConsultationEnabled && <TreatmentWithdrawals revision={admissionRevision + item.version}
-        onWithdraw={restoreAfterWithdrawal} assignment={item} contextual />}
-      {manageAgreement}
+      <section className="care-management-row">
+        <div><h4>Consentimiento de entrevista</h4><p className="care-muted text-sm">Gestiona la autorización específica de esta entrevista.</p></div>
+        <div className="care-management-action">
+          {!completed && item.state !== 'revoked' && <CareInterview item={item} professional={professional} completed={completed}
+            consultation={status} onChange={restoreState} panel="management" />}
+          <div ref={setManagementTarget} />
+        </div>
+      </section>
+      {!professional && firstConsultationEnabled && <section className="care-management-row">
+        <div><h4>Consentimiento de tratamiento</h4><p className="care-muted text-sm">Consulta o retira el consentimiento de esta atención.</p></div>
+        <div className="care-management-action"><TreatmentWithdrawals revision={admissionRevision + item.version}
+          onWithdraw={restoreAfterWithdrawal} assignment={item} contextual /></div>
+      </section>}
+      {manageAgreement && <section className="care-management-row">
+        <div><h4>Vinculación profesional</h4><p className="care-muted text-sm">Gestiona el vínculo con el profesional.</p></div>
+        <div className="care-management-action">{manageAgreement}</div>
+      </section>}
     </CareDisclosure>
   </section>;
 

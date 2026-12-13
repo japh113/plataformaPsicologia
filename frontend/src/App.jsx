@@ -1048,8 +1048,8 @@ export default function App({onRestrictedSession}) {
     setVistaActiva('notas');
   };
 
-  const abrirAgenda = (date = '', openConfiguration = false) => {
-    setAppointmentsViewContext({ date, openConfiguration, nonce: Date.now() });
+  const abrirAgenda = (date = '', openConfiguration = false, anchorDate) => {
+    setAppointmentsViewContext({ date, openConfiguration, anchorDate, nonce: Date.now() });
     navigateFromMenu('appointments');
   };
 
@@ -1877,7 +1877,7 @@ export default function App({onRestrictedSession}) {
       const upcoming = firstAppointments !== null && <section aria-label="Próximas citas" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-slate-900">{episodeCalendar ? 'Próxima cita por atención' : 'Próximas citas'}</h2>
-          <button type="button" className="font-semibold text-indigo-700" onClick={() => abrirAgenda()}>Ver Mis citas</button>
+          <button type="button" className="font-semibold text-indigo-700" onClick={() => abrirAgenda('', false, future[0]?.fecha)}>Ver Mis citas</button>
         </div>
         {(firstAppointmentsUnknown || clinicalUnknown) && <p role="status">Hay citas por confirmar.</p>}
         {future.map(item => <p key={(item.source ?? 'legacy') + ':' + item.id}>
@@ -1893,7 +1893,7 @@ export default function App({onRestrictedSession}) {
         initialInvitation={careProcess?.mode === 'invitacion' ? careProcess.id : undefined}
         initialAgreement={calendarSelection?.agreementId ?? (careProcess?.mode === 'acuerdo' ? careProcess.id : undefined)}
         initialEpisode={calendarSelection?.episodeId}
-        onReturnCalendar={calendarSelection ? backToCalendar : undefined} followUp={followUp} upcoming={upcoming}
+        onReturnCalendar={calendarSelection ? backToCalendar : undefined} followUp={followUp} upcoming={upcoming} consolidatedAgenda={consolidatedAgenda}
         clinical={{ patients: authorizedPatients, onOpenPatient: openFromDirectory,
           clinicalUnknown, clinicalError: errorCarga || (clinicalAccess.current.denied ? 'No pudimos confirmar el acceso a los expedientes.' : ''),
           onRefreshClinical: () => cargarDatos({ recheckAccess: true }) }} />;
@@ -1973,7 +1973,7 @@ export default function App({onRestrictedSession}) {
           relationshipInvitePreview={relationshipInvitePreview}
           onOpenPatient={abrirNotas}
           onNewPatient={() => setMostrarModalNuevoPaciente(true)}
-          onViewAppointments={date => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '')}
+          onViewAppointments={(date, anchorDate) => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '', false, anchorDate)}
           onRetryFollowUp={refreshPatientFollowUp}
           onToggleTask={toggleTask}
           onRequestCareRelationship={handleRequestCareRelationship}

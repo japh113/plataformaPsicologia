@@ -1,3 +1,4 @@
+import CarePageHeader from '../components/CarePageHeader';
 import '../care.css';
 import AppointmentWorkspaceSummary from '../components/AppointmentWorkspaceSummary';
 import CareTreatmentBadge from '../components/CareTreatmentBadge';
@@ -460,7 +461,7 @@ function InvitationDetail({ item, status, acceptanceAvailable, action, terminal,
 
 function Invitations({
   professional, receivedInvitations, selectedAgreement, selectedInvitation, onInvitation, onAgreement, registered, showAdmission,
-  overview, directory, followUp, upcoming, initialEpisode,
+  overview, directory, followUp, upcoming, consolidatedAgenda, initialEpisode,
 }) {
   const [data, setData] = useState(null);
   const [hasNotices, setHasNotices] = useState(false);
@@ -761,9 +762,11 @@ function Invitations({
           </>}
         </article>;
       })}
-      {patientOverview && upcoming}
+      {patientOverview && upcoming && (consolidatedAgenda
+        ? <details className="agenda-previous-access"><summary>Consultar próximas citas por atención</summary>{upcoming}</details>
+        : upcoming)}
       {patientOverview && followUp}
-      {patientOverview && firstConsultationEnabled && <CareDisclosure label="Retirar un consentimiento de tratamiento">
+      {patientOverview && firstConsultationEnabled && <CareDisclosure label="Retirar un consentimiento de tratamiento" caption="Acceso para consentimientos de atenciones que ya no puedes abrir">
         <TreatmentWithdrawals revision={attempt} onWithdraw={refresh} contextual />
       </CareDisclosure>}
       {showOverview && ((history?.length ?? 0) > 0 || agreements?.some(agreement => agreement.status !== 'completed')) &&
@@ -811,7 +814,7 @@ function Invitations({
 }
 
 export default function BilateralInvitationsScreen({
-  currentUser, navigate, showAdmission, receivedInvitations, careOverview, clinical, followUp, upcoming, initialAgreement, initialEpisode, onReturnCalendar, initialRequests, initialInvitation, directoryEnabled,
+  currentUser, navigate, showAdmission, receivedInvitations, careOverview, clinical, followUp, upcoming, consolidatedAgenda, initialAgreement, initialEpisode, onReturnCalendar, initialRequests, initialInvitation, directoryEnabled,
 }) {
   const professional = currentUser.role === 'psychologist';
   const [page, setPage] = useState(initialAgreement ? 'agreement' : initialInvitation ? 'detail' : initialRequests && publicCareRequestsEnabled ? 'requests' : professional ? 'linked' : 'invitations');
@@ -866,7 +869,15 @@ export default function BilateralInvitationsScreen({
         <ArrowLeft size={18} aria-hidden="true" /> Volver a {onReturnCalendar ? (professional ? 'Agenda' : 'Mis citas') : home}
       </button>
     </div>}
-    {!directory && pageTitle !== 'Ficha de atención' && <header className="flex flex-wrap items-center justify-between gap-3">
+    {themed && !professional && !subpage && <CarePageHeader title={pageTitle} level="h1" headingId="bilateral-title" headingRef={headingRef}
+      description="Consulta tus procesos de atención." actions={<>
+        {directoryEnabled && <PatientDirectoryLink prominent />}
+        {requests}
+        <button type="button" className="care-button" onClick={() => open('reference')}>
+          <UserRoundPlus size={20} aria-hidden="true" /> Generar mi referencia
+        </button>
+      </>} />}
+    {!directory && !(themed && !professional && !subpage) && pageTitle !== 'Ficha de atención' && <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="bilateral-title" ref={headingRef} tabIndex={-1} className={`${themed ? 'care-page-title' : title} rounded-md ${focus}`}>{pageTitle}</h1>
       {!subpage && (professional
         ? <div className="flex flex-wrap gap-2">{requests}{invite}</div>
@@ -904,7 +915,7 @@ export default function BilateralInvitationsScreen({
     {['invitations', 'detail', 'agreement'].includes(page) && <Invitations key={page + ':' + (selection?.id ?? selection ?? '')}
       professional={professional} showAdmission={unified} overview={unified ? careOverview : null}
       receivedInvitations={receivedInvitations} registered={registered && page === 'invitations'}
-      followUp={followUp} upcoming={upcoming} initialEpisode={page === 'agreement' ? selection?.episodeId ?? initialEpisode : undefined}
+      followUp={followUp} upcoming={upcoming} consolidatedAgenda={consolidatedAgenda} initialEpisode={page === 'agreement' ? selection?.episodeId ?? initialEpisode : undefined}
       selectedAgreement={page === 'agreement' ? selection : null} selectedInvitation={page === 'detail' ? selection : null}
       onInvitation={id => open('detail', id)} onAgreement={agreement => open('agreement', agreement)} />}
     <p className="text-sm text-slate-600">Entorno de ensayo con cuentas ficticias y entrega simulada.</p>

@@ -98,8 +98,8 @@ function focusOption(event, columns, selector) {
   items[Math.max(0, Math.min(next, items.length - 1))]?.focus();
 }
 
-export function TemporalSelect({ label, value, options, onChange }) {
-  return <Picker label={label} value={options.find(([id]) => id === value)?.[1]} icon={CalendarRange} panelRole="listbox">
+export function TemporalSelect({ label, value, options, onChange, icon = CalendarRange }) {
+  return <Picker label={label} value={options.find(([id]) => id === value)?.[1]} icon={icon} panelRole="listbox">
     <div className="care-temporal-options" onKeyDown={event => focusOption(event, 1, '[role="option"]')}>
       {options.map(([id, title]) => <button key={id} className="care-temporal-option" role="option"
         type="button" aria-selected={id === value} tabIndex={id === value ? 0 : -1} data-picker-focus={id === value}

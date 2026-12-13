@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { CalendarX, Globe2, Search } from 'lucide-react';
+import { useId, useState } from 'react';
+import { CalendarX, Search } from 'lucide-react';
 import { useAgendaWrites } from './useAgendaWrites';
 import { agendaShortDate, appointmentZoneLabel } from './episodeWorkspaceDates';
 
@@ -21,10 +21,8 @@ const catalog = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedVal
 const place = zone => places[zone] || zone?.split('/').at(-1).replaceAll('_', ' ') || 'Zona por confirmar';
 const searchable = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-export default function AgendaZoneSettings({ zone, onChange, onReviewConflict, onClose }) {
+export default function AgendaZoneSettings({ zone, onChange, onReviewConflict, onBack, active, onSaving }) {
   const writes = useAgendaWrites();
-  const dialog = useRef(null);
-  const focusConflict = useRef(false);
   const id = useId();
   const [value, setValue] = useState('');
   const [query, setQuery] = useState('');
@@ -32,6 +30,7 @@ export default function AgendaZoneSettings({ zone, onChange, onReviewConflict, o
   const [conflicts, setConflicts] = useState(null);
   const present = zone.data?.timeZone;
   const blocked = writes?.attempts.some(attempt => attempt.key === 'agenda-zone');
+  if (!active) return null;
   const search = query.trim();
   const options = [...new Set([present, ...Object.keys(places), ...catalog].filter(Boolean))]
     .filter(option => searchable(place(option) + ' ' + option).includes(searchable(search)));
@@ -43,33 +42,28 @@ export default function AgendaZoneSettings({ zone, onChange, onReviewConflict, o
     event.preventDefault();
     if (!writes || conflicts || !present || blocked || !value || present === value) return;
     setError('');
+    onSaving(true);
     try {
       const result = await writes.send('agenda-zone', path, { timeZone: value, expectedTimeZone: present });
       if (result) {
-        dialog.current.close();
+        setValue('');
+        setQuery('');
         void zone.reload();
+        onBack();
         await onChange?.();
       }
     } catch (failure) {
       setError(failure.agendaConflicts ? '' : failure.message);
       setConflicts(failure.agendaConflicts || null);
-      if (failure.agendaUncertain) dialog.current.close();
       if ([401, 403, 404, 409].includes(failure.status)) void zone.reload(true);
+    } finally {
+      onSaving(false);
     }
   }
 
-  function review(slot) {
-    focusConflict.current = Boolean(slot);
-    dialog.current.close();
-    if (slot) onReviewConflict?.(slot);
-  }
-
-  useLayoutEffect(() => { dialog.current.showModal(); }, []);
-
-  return <dialog ref={dialog} aria-labelledby={id} className="care-dialog agenda-zone-dialog rounded-2xl p-5 shadow-xl"
-    onClose={() => onClose(focusConflict.current)}>
+  return <>
       {conflicts ? <section className="space-y-4">
-        <h3 id={id} className="flex items-center gap-2 text-lg font-bold"><CalendarX size={20} aria-hidden="true" /> No se pudo cambiar la zona horaria</h3>
+        <h4 className="flex items-center gap-2 text-lg font-bold"><CalendarX size={20} aria-hidden="true" /> No se pudo cambiar la zona horaria</h4>
         <p role="alert" className="care-feedback care-feedback--danger">
           La zona vigente sigue siendo {place(conflicts.currentTimeZone || present)}. Las citas conservan su horario.
         </p>
@@ -78,17 +72,16 @@ export default function AgendaZoneSettings({ zone, onChange, onReviewConflict, o
             <div><p className="font-semibold">{agendaShortDate(slot.date)} · {slot.time} · {appointmentZoneLabel(slot.timeZone)}</p>
               <p className="care-muted text-sm">{slot.reason === 'daily-limit' ? 'La zona propuesta superaría el límite de citas por día.'
                 : 'Fuera de disponibilidad en la zona propuesta.'}</p></div>
-            <button type="button" className="care-button care-button--quiet" onClick={() => review(slot)}>Consultar cita</button>
+            <button type="button" className="care-button care-button--quiet" onClick={() => { setConflicts(null); setValue(''); onReviewConflict(slot); }}>Consultar cita</button>
           </li>)}
         </ul>}
         {conflicts.incomplete && <p className="care-muted text-sm">La lista muestra los conflictos que pudimos confirmar y que puedes consultar.</p>}
         <p className="care-muted text-sm">Revisa la disponibilidad o reprograma una cita autorizada antes de intentar el cambio de nuevo.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="care-button" onClick={() => { setValue(''); setConflicts(null); }}>Elegir otra zona</button>
-          <button type="button" className="care-button care-button--primary" onClick={() => review(conflicts.conflicts[0])}>Revisar conflictos</button>
+          <button type="button" className="care-button" onClick={onBack}>Volver</button>
         </div>
       </section> : <form className="space-y-3" onSubmit={save}>
-        <h3 id={id} className="flex items-center gap-2 text-lg font-bold"><Globe2 size={20} aria-hidden="true" /> Zona horaria de Agenda</h3>
         {present && <div className="agenda-zone-current"><p className="care-muted text-sm">Zona vigente</p><strong>{place(present)}</strong><p className="care-muted text-sm">{present}</p></div>}
         <label className="block space-y-1 text-sm font-semibold">
           <span>Buscar zona horaria</span>
@@ -108,9 +101,9 @@ export default function AgendaZoneSettings({ zone, onChange, onReviewConflict, o
         <p className="care-muted text-sm">Los bloques y las excepciones mantendrán sus fechas y horas civiles. Las citas confirmadas mantienen su instante y su zona original.</p>
         {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="care-button" onClick={() => dialog.current.close()}>Volver</button>
+          <button type="button" className="care-button" onClick={onBack}>Volver</button>
           <button type="submit" className="care-button care-button--primary" disabled={!writes || !present || blocked || !value || present === value}>Confirmar cambio de zona</button>
         </div>
       </form>}
-    </dialog>;
+    </>;
 }

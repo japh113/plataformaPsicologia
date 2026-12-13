@@ -1,3 +1,4 @@
+import CarePageHeader from '../components/CarePageHeader';
 import { agendaToday, appointmentLocalTime, appointmentZoneLabel } from '../components/episodeWorkspaceDates';
 import AgendaBooking from '../components/AgendaBooking';
 import { agendaDocumentation, agendaStatus } from '../utils/agendaIndicators';
@@ -246,6 +247,7 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
   const title = 'Hola' + (firstName ? ', ' + firstName : '');
   const formatDate = date => date ? new Intl.DateTimeFormat('es-MX', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z')) : '';
   const goToToday = () => onViewAppointments(today || '');
+  const openPatientAgenda = () => onViewAppointments('', next[0]?.fecha);
   const participant = item => (professional ? item.patientName : item.professionalName) || 'Nombre no disponible';
   const previewRow = item => <article key={item.id} className="home-agenda-preview">
     <time dateTime={item.episodeAppointment.startsAt}>{formatAppointmentDay(item.fecha)}</time>
@@ -255,12 +257,10 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
   </article>;
 
   return <section className="care-surface home-agenda" aria-label={professional ? 'Inicio profesional' : 'Inicio paciente'}>
-    <header className="care-card home-agenda-header">
-      <div>{today && <p className="home-agenda-date">{formatDate(today)}</p>}
-        <h2>{title}</h2><p className="care-muted">{professional ? 'Tu agenda y tus pendientes de hoy.' : 'Tus consultas y atenciones en un solo lugar.'}</p></div>
-      {professional && <AgendaBooking options={rows.filter(row => row.canBook && row.patientName)}
-        incomplete={agenda.incomplete} selectedDate={today} onChange={onAppointmentChange} />}
-    </header>
+    <CarePageHeader title={title} date={formatDate(today)}
+      description={professional ? 'Tu agenda y tus pendientes de hoy.' : 'Tus consultas y atenciones en un solo lugar.'}
+      actions={professional && <AgendaBooking options={rows.filter(row => row.canBook && row.patientName)}
+        incomplete={agenda.incomplete} selectedDate={today} onChange={onAppointmentChange} />} />
     {professional ? <>
       <div className="home-agenda-indicators" aria-label="Resumen de hoy">
         <button type="button" className="care-indicator home-agenda-indicator" data-tone="appointment" onClick={goToToday}>
@@ -313,17 +313,21 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
         <button type="button" className="care-button" onClick={onConfigureAgenda}>Disponibilidad</button>
       </section>
     </> : <div className="home-agenda-work home-agenda-work--patient">
-      <section className="care-card" aria-label="Próxima consulta">
+      <section className="care-card home-patient-next" aria-label="Próxima consulta">
         <h3>Tu próxima consulta</h3>
         {next.slice(0, 1).map(previewRow)}
         {nextUnknown ? <p className="care-muted" role="status">Hay consultas por confirmar.</p>
           : !next.length && <p className="care-empty">Cuando se confirme una cita, aparecerá aquí.</p>}
-        <button type="button" className="care-button care-button--primary" onClick={() => onViewAppointments('')}>Ver mis citas</button>
+        <div className="home-patient-actions">
+          <button type="button" className="care-button care-button--primary" onClick={openPatientAgenda}>Ver mis citas</button>
+          <button type="button" className="care-button" onClick={onOpenCare}>Abrir Mi atención</button>
+        </div>
       </section>
-      <section className="care-card" aria-label="Mis atenciones"><h3>Mi atención</h3>
-        {next.length > 1 && <><p className="care-muted text-sm">Próximas citas con otros profesionales</p>{next.slice(1, 4).map(previewRow)}</>}
-        <button type="button" className="care-button" onClick={onOpenCare}>Abrir Mi atención</button>
-      </section>
+      {next.length > 1 && <section className="care-card" aria-label="Otras próximas consultas">
+        <h3>Otras próximas consultas</h3>
+        <p className="care-muted text-sm">Próximas citas con otros profesionales</p>
+        {next.slice(1, 4).map(previewRow)}
+      </section>}
     </div>}
   </section>;
 }
@@ -783,19 +787,24 @@ function PreviousDashboard({
 
 
 export default function DashboardScreen(props) {
+  const [previousOpen, setPreviousOpen] = useState(false);
   const { currentUser, episodeAgenda, directoryEnabled, legacyUnknown, patients, appointments, reminders,
     careRelationships = [], onViewAppointments, onOpenCare, onOpenSpecificCare, onConfigureAgenda, onAppointmentChange } = props;
   if (!episodeAgenda) return <PreviousDashboard {...props} />;
   const professional = currentUser?.role === 'psychologist';
   const hasPreviousActivity = patients.length || appointments.length || careRelationships.length || reminders.length;
+  if (!professional && previousOpen) return <div className="care-surface space-y-4">
+    <CarePageHeader title="Actividad anterior" actions={<button type="button" className="care-button" onClick={() => setPreviousOpen(false)}>Volver a Inicio</button>} />
+    <PreviousDashboard {...props} />
+  </div>;
   return <div className="space-y-4">
     <EpisodeAgendaOnHome agenda={episodeAgenda} professional={professional} firstName={currentUser?.firstName}
       onViewAppointments={onViewAppointments} onOpenCare={onOpenCare} onOpenSpecificCare={onOpenSpecificCare}
       onConfigureAgenda={onConfigureAgenda} onAppointmentChange={onAppointmentChange} />
     {!professional && directoryEnabled && <PatientDirectoryLink prominent />}
     {legacyUnknown && <p className="care-muted text-sm" role="status">La información de la agenda anterior está por confirmar.</p>}
-    {Boolean(hasPreviousActivity) && <details className="agenda-previous-access">
+    {Boolean(hasPreviousActivity) && (professional ? <details className="agenda-previous-access">
       <summary>Actividad anterior</summary><PreviousDashboard {...props} />
-    </details>}
+    </details> : <button type="button" className="care-button care-button--quiet" onClick={() => setPreviousOpen(true)}>Consultar actividad anterior</button>)}
   </div>;
 }

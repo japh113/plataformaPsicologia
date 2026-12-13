@@ -673,6 +673,19 @@ En 4.5 se evaluarán las opciones Vista amplia, Espacio de trabajo y Automática
 
 La personalización persistente y el diseño de Inicio y Agenda se evaluarán en 4.5. La lista de espera por episodio corresponde al bloque 2.
 
+#### Refinamientos de cierre aprobados del bloque 1
+
+| Decisión | Alcance en el Draft #96 |
+| --- | --- |
+| A. Estados secundarios | Pendientes de asistencia, Canceladas e Inasistencias quedan visibles como filtros compactos y comparten la selección OR con las tarjetas principales. |
+| B. Configuración | Un diálogo navega entre configuración, zona, horarios y excepciones. Volver conserva los borradores durante la navegación en Agenda. El guardado vuelve a configuración y un conflicto puede llevar a la cita. Las dos vistas tienen representaciones esquemáticas. |
+| C. Disponibilidad | La edición semanal muestra días, bloques y zona vigente. Excepciones ofrece bloquear un día, bloquear un período o establecer un horario especial con las operaciones vigentes. |
+| D. Mis citas | Diseño de vista permite elegir temporalmente ambas distribuciones con el mismo calendario. Inicio abre el período de la próxima reserva conocida con el día sin filtrar. |
+| E. Cabeceras | Inicio, Agenda, Mis citas, Mis pacientes y Mi atención comparten composición y conservan sus acciones propias. |
+| F. Mi atención | Próximas citas por atención tiene un acceso secundario. Gestionar atención distingue entrevista, tratamiento y vinculación. El retiro general sigue accesible para consentimientos sin una ficha ordinaria disponible. |
+| G. Inicio paciente | La próxima consulta es el módulo principal. Las otras citas y los accesos propios tienen espacios diferenciados. La actividad anterior se consulta en una vista secundaria. |
+| H. Evolución | El bloque 2 conserva series, espera operativa y frecuencia. 4.3 desarrolla el ciclo de vida y Mi atención. 4.4 amplía el seguimiento autorizado y 4.5 evalúa preferencias persistentes y armonización. [Planificación vigente](roadmap.md#planificación-vigente-por-hitos-funcionales) |
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.

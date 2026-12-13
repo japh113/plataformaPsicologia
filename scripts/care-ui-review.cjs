@@ -6,6 +6,7 @@ const { chromium, request } = require('playwright');
 const root = process.env.REVIEW_BASE;
 const results = [], events = [], screenshots = [];
 let browser, professional, patient, current, expected, selectedPage, selfInterview, directedInterview;
+let interviewRevokedAt;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const heading = (scope, name) => scope.getByRole('heading', { name, exact: true });
 const nav = (page, desktop = false) => page.getByRole('navigation', { name: 'Navegación ' + (desktop ? 'principal' : 'móvil') });
@@ -80,6 +81,16 @@ async function login(who, width) {
   page.on('pageerror', () => events.push({ scenario: current, type: 'pageerror', expected: false }));
   page.on('response', response => {
     if (response.status() >= 400) events.push({ scenario: current, type: 'http', status: response.status(), expected: expected.has(response.status()) });
+    if (current === 'CARE04' && directedInterview) {
+      const endpoint = new URL(response.url()).pathname;
+      const detail = '/api/admissions/consultations/' + directedInterview.id;
+      if (endpoint === detail + '/revoke-admission' && response.ok()) interviewRevokedAt = Date.now();
+      if (response.status() === 404 && !expected.has(404)) console.log('CARE04 unexpected response', JSON.stringify({
+        method: response.request().method(), route: endpoint.replace(/[a-f0-9-]{36}/g, ':id'), sameAssignment: endpoint === detail,
+        acknowledged: Boolean(interviewRevokedAt),
+        requestedBeforeAcknowledgement: Boolean(interviewRevokedAt && response.request().timing().startTime <= interviewRevokedAt),
+      }));
+    }
     if (response.status() === 429 && !expected.has(429)) {
       const endpoint = new URL(response.url()).pathname.replace(/[a-f0-9-]{36}/g, ':id');
       console.log('Unexpected 429', endpoint, response.headers()['retry-after'], response.headers()['ratelimit']);
