@@ -251,8 +251,9 @@ export function getFirstCalendarAppointments(consultations, assignments) {
           id: slot.id, date: slot.date, time: slot.time, kind: slot.kind, status: slot.status, upcoming: slot.upcoming === true,
           canCancel: slot.canCancel === true, canComplete: slot.canComplete === true, needsResolution: slot.needsResolution === true,
           ...(slot.startsAt && { startsAt: slot.startsAt }), ...(slot.timeZone && { timeZone: slot.timeZone }),
+          ...(Number.isInteger(slot.scheduleRevision) && { scheduleRevision: slot.scheduleRevision }),
           ...(slot.bookingTimeZone && {
-            scheduleRevision: slot.scheduleRevision, bookingTimeZone: slot.bookingTimeZone, canReschedule: slot.canReschedule,
+            bookingTimeZone: slot.bookingTimeZone, canReschedule: slot.canReschedule,
             canMarkNoShow: slot.canMarkNoShow, canCorrect: slot.canCorrect, hasAgendaHistory: slot.hasAgendaHistory,
           }),
         }, title: slot.kind === 'follow_up' ? 'Cita de seguimiento' : 'Primera cita',

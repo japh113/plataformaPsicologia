@@ -111,13 +111,14 @@ const consultationFields = {
   note: ['appointmentId', 'content'],
 };
 
-function validateConsultation(operation, input) {
+function validateConsultation(operation, input, agenda = false) {
   const fields = Object.hasOwn(consultationFields, operation) && consultationFields[operation];
   const read = ['status', 'interview'].includes(operation);
   const operationId = ['book', 'complete'].includes(operation) && input && Object.hasOwn(input, 'operationId');
   const bookingZone = operation === 'book' && Object.hasOwn(input ?? {}, 'timeZone');
+  const cancellationRevision = operation === 'cancel' && agenda;
   const keys = fields && (read ? fields : ['confirmed', ...fields, ...(operationId ? ['operationId'] : []),
-    ...(bookingZone ? ['timeZone'] : [])]);
+    ...(bookingZone ? ['timeZone'] : []), ...(cancellationRevision ? ['expectedRevision'] : [])]);
   if (!keys || typeof input !== 'object' || !input || Array.isArray(input)
     || Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))
     || (!read && input.confirmed !== true)) throw fail('Entrada no válida.');
@@ -229,7 +230,7 @@ export async function consultation(actor, operation, input = {}, id) {
     return rows;
   }
   if (!uuid(id)) throw fail('Recurso no disponible.', 404);
-  if (!workspaceReads.includes(operation) && !documentWrites.includes(operation)) validateConsultation(operation, input);
+  if (!workspaceReads.includes(operation) && !documentWrites.includes(operation)) validateConsultation(operation, input, legacy.agenda);
   return consultationCommand(actor, operation, input, id, legacy);
 }
 

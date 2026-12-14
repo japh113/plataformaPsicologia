@@ -58,6 +58,10 @@ const handle = (operation, submit = command) => {
         return res.status(409).json({ success: false, code: 'AGENDA_ZONE_COVERAGE',
           message: 'La zona sigue igual. Hay citas confirmadas que perderían cobertura.', data });
       }
+      if (operation === 'cancel' && data?.staleCancellation) {
+        return res.status(409).json({ success: false, code: 'AGENDA_CANCEL_STALE',
+          message: 'La cita cambió. Revisa el horario vigente antes de volver a confirmar.', data });
+      }
       res.json({ success: true, data, ...(data?.incomplete ? { incomplete: true } : {}),
         ...(data?.windowed ? { windowed: true } : {}), ...(data?.agenda ? { agenda: true } : {}) });
     } catch (error) {

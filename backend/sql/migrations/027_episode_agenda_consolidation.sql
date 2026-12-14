@@ -320,6 +320,8 @@ CREATE OR REPLACE FUNCTION public.consultation_appointment_projection(
     'canCancel',(patient_actor OR operational) AND slot.status='pending' AND slot.starts_at>stamp,
     'canComplete',NOT patient_actor AND operational AND slot.status='pending' AND slot.starts_at<=stamp,
     'needsResolution',NOT operational AND slot.status='pending' AND slot.starts_at>stamp)
+    || CASE WHEN patient_actor AND slot.status='pending' AND slot.starts_at>stamp
+      THEN jsonb_build_object('scheduleRevision',slot.schedule_revision) ELSE '{}'::jsonb END
     || CASE WHEN NOT patient_actor AND operational THEN jsonb_build_object(
       'scheduleRevision',slot.schedule_revision,'bookingTimeZone',public.consultation_professional_zone(slot.professional_id),
       'canReschedule',slot.status='pending' AND slot.starts_at>stamp,
@@ -343,7 +345,7 @@ DECLARE slot public.consultation_appointments%ROWTYPE; prior public.admission_op
   command_id uuid:=(p->>'operationId')::uuid; digest text; result jsonb; kind text;
 BEGIN
   IF command_id IS NULL THEN RAISE EXCEPTION 'admission_conflict'; END IF;
-  digest:=encode(sha256(convert_to((CASE WHEN op IN ('book','complete','cancel') AND NOT p ? 'timeZone'
+  digest:=encode(sha256(convert_to((CASE WHEN op IN ('book','complete') AND NOT p ? 'timeZone'
     THEN jsonb_build_array(op,a.id,p->'appointmentId',p->'date',p->'time')
     ELSE jsonb_build_array(op,a.id,p->'appointmentId',p->'date',p->'time',p->'timeZone',p->'expectedRevision',p->'status') END)::text,'UTF8')),'hex');
   SELECT * INTO prior FROM public.admission_operations o WHERE o.actor_id=actor AND o.operation_id=command_id;
@@ -358,9 +360,16 @@ BEGIN
     WHERE id=(p->>'appointmentId')::uuid AND episode_id=a.episode_id
       AND patient_id=a.patient_id AND professional_id=a.psychologist_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'admission_missing'; END IF;
-    IF op IN ('reschedule','no-show','correct-attendance')
-      AND (p->>'expectedRevision') IS DISTINCT FROM slot.schedule_revision::text
-      THEN RAISE EXCEPTION 'admission_conflict'; END IF;
+    IF op IN ('cancel','reschedule','no-show','correct-attendance')
+      AND (p->'expectedRevision') IS DISTINCT FROM to_jsonb(slot.schedule_revision)
+    THEN
+      IF op='cancel' AND jsonb_typeof(p->'expectedRevision')='number' THEN
+        RETURN jsonb_build_object('staleCancellation',true,'appointmentId',slot.id,
+          'date',slot.scheduled_date,'time',to_char(slot.scheduled_time,'HH24:MI'),
+          'timeZone',slot.schedule_timezone,'status',slot.status,'scheduleRevision',slot.schedule_revision);
+      END IF;
+      RAISE EXCEPTION 'admission_conflict';
+    END IF;
   END IF;
   IF op IN ('book','reschedule') THEN
     IF p->>'date' IS NULL OR p->>'date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
@@ -393,7 +402,7 @@ BEGIN
       WHEN 'cancel' THEN
         IF slot.status<>'pending' OR slot.starts_at<=stamp THEN RAISE EXCEPTION 'admission_conflict'; END IF;
         UPDATE public.consultation_appointments SET status='cancelled',cancelled_by=actor,cancelled_at=stamp,
-          cancellation_reason='requested' WHERE id=slot.id;
+          cancellation_reason='requested' WHERE id=slot.id RETURNING * INTO slot;
       WHEN 'complete' THEN
         IF slot.status<>'pending' THEN RAISE EXCEPTION 'admission_conflict'; END IF;
         IF slot.starts_at>stamp THEN RAISE EXCEPTION 'consultation_future'; END IF;
@@ -412,7 +421,7 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'consultation_slot_unavailable';
   END;
   result:=jsonb_build_object('saved',true,'appointmentId',slot.id);
-  IF op IN ('reschedule','no-show','correct-attendance') THEN
+  IF op IN ('cancel','reschedule','no-show','correct-attendance') THEN
     result:=result||jsonb_build_object('startsAt',slot.starts_at,'timeZone',slot.schedule_timezone,'status',slot.status,
       'scheduleRevision',slot.schedule_revision);
   END IF;

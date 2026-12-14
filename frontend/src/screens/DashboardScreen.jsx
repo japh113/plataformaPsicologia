@@ -1,10 +1,10 @@
 import CarePageHeader from '../components/CarePageHeader';
-import { agendaToday, appointmentLocalTime, appointmentZoneLabel } from '../components/episodeWorkspaceDates';
+import { agendaDayWindow, agendaToday, appointmentLocalTime, appointmentZoneLabel, appointmentsOnAgendaDay, compareAgendaInstants } from '../components/episodeWorkspaceDates';
 import AgendaBooking from '../components/AgendaBooking';
 import { agendaDocumentation, agendaStatus } from '../utils/agendaIndicators';
 import { useCareRead } from '../components/useCareRead';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
-import { getFirstCalendarAppointments, shiftDateByDays } from '../mappers/appointments';
+import { getFirstCalendarAppointments } from '../mappers/appointments';
 import PatientFollowUpNotice from '../components/PatientFollowUpNotice';
 import PatientDirectoryLink from '../components/PatientDirectoryLink';
 import { secondary } from '../components/professional/fields';
@@ -222,31 +222,28 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
   const zone = useCareRead(professional ? '/admissions/consultations/agenda-zone' : null, null, scope);
   const reference = professional ? zone.data?.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = reference ? agendaToday(now, reference) : null;
-  const calendar = useCareRead(professional && today ? '/admissions/consultations/calendar?' +
-    new URLSearchParams({ from: shiftDateByDays(today, -2), through: shiftDateByDays(today, 2) }) : null, null, scope);
+  const agendaDay = professional && today ? { date: today, timeZone: reference } : null;
+  const calendar = useCareRead(agendaDay ? '/admissions/consultations/calendar?' +
+    new URLSearchParams(agendaDayWindow(today)) : null, null, scope);
   useVisibleCareRefresh(() => calendar.reload(true), Boolean(professional && today), 30_000);
 
-  const compare = (left, right) => Date.parse(left.episodeAppointment.startsAt) - Date.parse(right.episodeAppointment.startsAt)
-    || String(left.id).localeCompare(String(right.id));
   const rows = [...new Map(agenda.rows.map(row => [row.id, row])).values()];
   const previews = getFirstCalendarAppointments(rows.map(row => {
     const appointment = row.workspace?.nextAppointment ?? (row.appointment?.status === 'pending' ? row.appointment : null);
     return { ...row, appointments: appointment ? [appointment] : [] };
   }));
-  const next = previews.filter(item => Date.parse(item.episodeAppointment?.startsAt) > now).sort(compare);
-  const todaySlots = today ? getFirstCalendarAppointments(calendar.data).filter(item => {
-    const startsAt = Date.parse(item.episodeAppointment?.startsAt);
-    return item.estado !== 'cancelada' && Number.isFinite(startsAt) && agendaToday(new Date(startsAt), reference) === today;
-  }).sort(compare) : [];
+  const next = previews.filter(item => Date.parse(item.episodeAppointment?.startsAt) > now).sort(compareAgendaInstants);
+  const todayResult = agendaDay && appointmentsOnAgendaDay(getFirstCalendarAppointments(calendar.data), agendaDay);
+  const todaySlots = todayResult?.rows ?? [];
   const nextUnknown = agenda.incomplete || next.length !== previews.length ||
     rows.some(row => row.status === 'active' && !Object.hasOwn(row.workspace || {}, 'nextAppointment'));
-  const todayUnknown = !calendar.data || calendar.incomplete;
+  const todayUnknown = !calendar.data || calendar.incomplete || todayResult?.incomplete;
   const todayCount = todayUnknown ? todaySlots.length ? '≥ ' + todaySlots.length : '—' : todaySlots.length;
   const documentation = professional ? agendaDocumentation(rows, agenda.incomplete) : null;
   const docCount = documentation?.unknown ? documentation.pending ? '≥ ' + documentation.pending : '—' : documentation?.pending;
   const title = 'Hola' + (firstName ? ', ' + firstName : '');
   const formatDate = date => date ? new Intl.DateTimeFormat('es-MX', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z')) : '';
-  const goToToday = () => onViewAppointments(today || '');
+  const goToToday = () => { if (agendaDay) onViewAppointments('', today, agendaDay); };
   const openPatientAgenda = () => onViewAppointments('', next[0]?.fecha);
   const participant = item => (professional ? item.patientName : item.professionalName) || 'Nombre no disponible';
   const previewRow = item => <article key={item.id} className="home-agenda-preview">
@@ -263,7 +260,7 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
         incomplete={agenda.incomplete} selectedDate={today} onChange={onAppointmentChange} />} />
     {professional ? <>
       <div className="home-agenda-indicators" aria-label="Resumen de hoy">
-        <button type="button" className="care-indicator home-agenda-indicator" data-tone="appointment" onClick={goToToday}>
+        <button type="button" className="care-indicator home-agenda-indicator" data-tone="appointment" disabled={!agendaDay} onClick={goToToday}>
           <Calendar size={18} aria-hidden="true" /><span>Citas de hoy</span><strong>{todayCount}</strong>
         </button>
         <button type="button" className="care-indicator home-agenda-indicator" data-tone="documentation" onClick={onOpenCare}>
@@ -277,7 +274,7 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
       <div className="home-agenda-work">
         <section className="care-card" aria-label="Agenda de hoy">
           <header className="home-module-header"><div><h3>Agenda de hoy</h3>{reference && <p className="care-muted text-sm">{appointmentZoneLabel(reference)}</p>}</div>
-            <button type="button" className="care-button care-button--quiet" onClick={goToToday}>Abrir Agenda <ArrowRight size={16} aria-hidden="true" /></button></header>
+            <button type="button" className="care-button care-button--quiet" disabled={!agendaDay} onClick={goToToday}>Abrir Agenda <ArrowRight size={16} aria-hidden="true" /></button></header>
           {todaySlots.slice(0, 5).map(item => {
             const state = agendaStatus(item);
             const label = { programada: 'Programada', transcurrida: 'Pendiente de asistencia', resolucion: 'Por resolver' }[state] || item.statusLabel;
@@ -286,7 +283,7 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
                 <small>{appointmentZoneLabel(item.episodeAppointment.timeZone)}</small>}</div>
               <span className="agenda-avatar" aria-hidden="true">{participant(item).split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</span>
               <div><strong>{participant(item)}</strong><small>{item.title}</small><span className="agenda-status" data-status={state}>{label}</span></div>
-              {item.agreementId && <button type="button" className="care-button care-button--quiet" onClick={() => onOpenSpecificCare(item, { date: item.fecha, anchorDate: item.fecha })}>Ver ficha</button>}
+              {item.agreementId && <button type="button" className="care-button care-button--quiet" onClick={() => onOpenSpecificCare(item, { date: '', anchorDate: today, agendaDay })}>Ver ficha</button>}
             </article>;
           })}
           {todaySlots.length > 5 && <p className="care-muted text-sm">Abre Agenda para consultar las demás citas de hoy.</p>}

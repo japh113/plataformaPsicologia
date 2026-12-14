@@ -78,6 +78,25 @@ function AgendaHistory({ path, appointment }) {
   </>;
 }
 
+function cancellationSchedule(appointment) {
+  const zone = appointment.timeZone ? ' (' + appointmentZoneLabel(appointment.timeZone) + ')' : '';
+  return appointment.date + ' a las ' + appointment.time + zone;
+}
+
+function CancelAppointment({ appointment, submit, disabled }) {
+  const [snapshot, setSnapshot] = useState(null);
+  const schedule = cancellationSchedule(appointment);
+  const changed = snapshot && (snapshot.revision !== appointment.scheduleRevision || snapshot.schedule !== schedule);
+  const description = changed
+    ? <span role="status">La cita cambió al {schedule}. Vuelve y abre una nueva confirmación para cancelar ese horario.</span>
+    : `La cita del ${snapshot?.schedule ?? schedule} quedará en tu historial como cancelada y el horario se liberará.`;
+  return <SensitiveAction label="Cancelar cita" description={description}
+    disabled={disabled} confirmationDisabled={changed || !snapshot}
+    onOpen={() => setSnapshot({ revision: appointment.scheduleRevision, schedule })}
+    onClose={() => setSnapshot(null)}
+    onConfirm={() => { if (snapshot && !changed) void submit('cancel', { expectedRevision: snapshot.revision }); }} />;
+}
+
 export function EpisodeAppointmentActions({ appointment, assignmentId, onChange, disabled }) {
   const writes = useAgendaWrites();
   const [error, setError] = useState('');
@@ -94,7 +113,9 @@ export function EpisodeAppointmentActions({ appointment, assignmentId, onChange,
       const result = await writes.send(key, path + '/' + operation, payload);
       if (!result) return false;
     } catch (failure) {
-      setError(failure.agendaUncertain ? 'El resultado está por confirmar. Verifica la misma operación desde Agenda.' : failure.message);
+      if (!failure.agendaCancellation) {
+        setError(failure.agendaUncertain ? 'El resultado está por confirmar. Verifica la misma operación desde Agenda.' : failure.message);
+      }
       if ([401, 403, 404, 409].includes(failure.status)) void onChange?.();
       return failure.agendaUncertain;
     }
@@ -118,10 +139,7 @@ export function EpisodeAppointmentActions({ appointment, assignmentId, onChange,
       {appointment.canCorrect && <SensitiveAction label={appointment.status === 'no_show' ? 'Corregir a completada' : 'Corregir a no asistida'}
         description={'La cita quedará como ' + (appointment.status === 'no_show' ? 'completada' : 'inasistencia') + '. Se conservará el cambio en su historial.'}
         disabled={unready} onConfirm={() => void submit('correct-attendance', { status: appointment.status === 'no_show' ? 'completed' : 'no_show' })} />}
-      {appointment.canCancel && <SensitiveAction
-        label="Cancelar cita"
-        description={`La cita del ${appointment.date} a las ${appointment.time} quedará en tu historial como cancelada y el horario se liberará.`}
-        disabled={unready} onConfirm={() => void submit('cancel')} />}
+      {appointment.canCancel && <CancelAppointment appointment={appointment} submit={submit} disabled={unready} />}
       {appointment.hasAgendaHistory && <AgendaHistory path={path} appointment={appointment} />}
     </div>
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}

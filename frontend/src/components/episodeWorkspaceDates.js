@@ -66,6 +66,36 @@ export function agendaToday(now = new Date(), reference) {
     : agendaDay.format(now);
 }
 
+export function agendaDayWindow(date) {
+  // A booking's original zone and the reference zone can differ by over 24 hours.
+  const midnight = Date.parse(date + 'T00:00:00Z');
+  return {
+    from: new Date(midnight - 2 * dayMs).toISOString().slice(0, 10),
+    through: new Date(midnight + 2 * dayMs).toISOString().slice(0, 10),
+  };
+}
+
+export function compareAgendaInstants(left, right) {
+  return Date.parse(left.episodeAppointment.startsAt) - Date.parse(right.episodeAppointment.startsAt)
+    || String(left.id).localeCompare(String(right.id));
+}
+
+export function appointmentsOnAgendaDay(appointments, { date, timeZone }) {
+  let incomplete = false;
+  const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' });
+  const rows = appointments.filter(row => {
+    if (row.source !== 'episode' || row.estado === 'cancelada') return false;
+    const startsAt = row.episodeAppointment?.startsAt;
+    const instant = typeof startsAt === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(startsAt) ? Date.parse(startsAt) : NaN;
+    if (!Number.isFinite(instant)) {
+      incomplete = true;
+      return false;
+    }
+    return localDate.format(instant) === date;
+  });
+  return { rows: rows.sort(compareAgendaInstants), incomplete };
+}
+
 export function appointmentZoneLabel(reference) {
   return reference === legacyAgendaZone ? 'Hora de Los Ángeles' : reference || 'Zona sin confirmar';
 }

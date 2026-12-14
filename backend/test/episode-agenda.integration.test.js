@@ -974,10 +974,10 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       const personalWindow = await http(e.pac,base+'calendar?'+new URLSearchParams({from:sameDay,through:sameDay}));
       const ownEpisode = personalWindow.body.data.find(row=>row.id===e.id);
       assert.equal(ownEpisode.agreementId,(await ownStatus(e.psy,e)).agreementId);
-      assert.deepEqual(ownEpisode.appointments.map(item=>[item.id,item.time]),[[initialSlot,'12:00']]);
+      assert.deepEqual(ownEpisode.appointments.map(item=>[item.id,item.time,item.scheduleRevision]),[[initialSlot,'12:00',1]]);
       assert.doesNotMatch(JSON.stringify(personalWindow.body),new RegExp(otherSlot));
-      await expectOk(another.pac,another,'cancel',{ appointmentId:otherSlot });
-      await expectOk(e.pac,e,'cancel',{ appointmentId:initialSlot });
+      await expectOk(another.pac,another,'cancel',{ appointmentId:otherSlot,expectedRevision:0 });
+      await expectOk(e.pac,e,'cancel',{ appointmentId:initialSlot,expectedRevision:1 });
       const absent = await past(e,2,'follow_up');
       const attendance = { operationId:randomUUID(),appointmentId:absent,expectedRevision:0 };
       assert.equal((await consult(e.pac,e,'no-show',attendance)).status,404);
@@ -1011,7 +1011,7 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       const competitor = (await okBook(another,date(151),'11:00')).appointmentId;
       assert.equal((await move(appointmentId,date(151))).status,409);
       assert.deepEqual(await slot(e,appointmentId),original);
-      await expectOk(another.pac,another,'cancel',{ appointmentId:competitor });
+      await expectOk(another.pac,another,'cancel',{ appointmentId:competitor,expectedRevision:0 });
       const operationId = randomUUID();
       const query = pg.Client.prototype.query;
       let injected = false;
@@ -1051,15 +1051,50 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
         assert.equal(winner.status,200,JSON.stringify(winner.body));
         assert.equal(loser.status,409,JSON.stringify(loser.body));
         assert.equal((await slot(e,source)).starts_at.toISOString().slice(0,10),reverse?from:target);
-        if (reverse) await expectOk(another.pac,another,'cancel',{ appointmentId:winner.body.data.appointmentId });
+        if (reverse) await expectOk(another.pac,another,'cancel',{ appointmentId:winner.body.data.appointmentId,expectedRevision:0 });
       }
 
       const moving = (await okBook(e,date(162),'11:00')).appointmentId;
       const doubleMove = await ordered(() => move(moving,date(172)), () => move(moving,date(173)));
       assert.deepEqual(doubleMove.map(result=>result.status),[200,409]);
       const cancelling = (await okBook(e,date(163),'11:00')).appointmentId;
-      const cancelled = await ordered(() => consult(e.pac,e,'cancel',{ appointmentId:cancelling }),() => move(cancelling,date(174)));
+      const cancelled = await ordered(() => consult(e.pac,e,'cancel',{ appointmentId:cancelling,expectedRevision:0 }),() => move(cancelling,date(174)));
       assert.deepEqual(cancelled.map(result=>result.status),[200,409]);
+      assert.deepEqual([(await slot(e,cancelling)).status,(await slot(e,cancelling)).schedule_revision],['cancelled',1]);
+
+      const shifted = (await okBook(e,date(166),'11:00')).appointmentId;
+      const cancellation = { operationId:randomUUID(),appointmentId:shifted,expectedRevision:0 };
+      const cancelledWith = (who, payload = cancellation) => consult(who,e,'cancel',payload);
+      const [movedFirst, staleCancellation] = await ordered(() => move(shifted,date(169)), () => cancelledWith(e.pac));
+      assert.deepEqual([movedFirst.status,staleCancellation.status],[200,409]);
+      const staleProjection = { staleCancellation:true,appointmentId:shifted,date:date(169),time:'11:00',
+        timeZone:originalZone,status:'pending',scheduleRevision:1 };
+      assert.equal(staleCancellation.body.code,'AGENDA_CANCEL_STALE');
+      assert.deepEqual(staleCancellation.body.data,staleProjection);
+      assert.deepEqual(await cancelledWith(e.psy),staleCancellation);
+      assert.equal((await cancelledWith(e.pac,{ appointmentId:shifted })).status,400);
+      assert.equal((await cancelledWith(another.pac,{ ...cancellation,expectedRevision:1 })).status,404);
+      const stillBooked = await slot(e,shifted);
+      assert.deepEqual([stillBooked.id,stillBooked.starts_at.toISOString(),stillBooked.status,stillBooked.schedule_revision,stillBooked.cancelled_at],
+        [shifted,new Date(movedFirst.body.data.startsAt).toISOString(),'pending',1,null]);
+      assert.equal((await client.query('SELECT 1 FROM admission_operations WHERE operation_id=$1',[cancellation.operationId])).rowCount,0);
+      const confirmedCancellation = { ...cancellation,operationId:randomUUID(),expectedRevision:1 };
+      const receipt = await cancelledWith(e.pac,confirmedCancellation);
+      assert.equal(receipt.status,200,JSON.stringify(receipt.body));
+      assert.deepEqual(receipt.body.data,{ saved:true,appointmentId:shifted,startsAt:movedFirst.body.data.startsAt,
+        timeZone:originalZone,status:'cancelled',scheduleRevision:2 });
+      assert.deepEqual(await cancelledWith(e.pac,confirmedCancellation),receipt);
+      assert.equal((await cancelledWith(e.pac,{ ...confirmedCancellation,expectedRevision:2 })).status,409);
+      assert.equal((await cancelledWith(e.pac,{ ...confirmedCancellation,operationId:randomUUID(),expectedRevision:2 })).status,409);
+      assert.equal((await cancelledWith(another.pac,confirmedCancellation)).status,404);
+      const savedCancellation = await slot(e,shifted);
+      assert.deepEqual([savedCancellation.id,savedCancellation.starts_at,savedCancellation.status,savedCancellation.schedule_revision,savedCancellation.cancelled_by],
+        [shifted,stillBooked.starts_at,'cancelled',2,e.pac]);
+      assert.deepEqual((await client.query('SELECT result FROM admission_operations WHERE operation_id=$1',[confirmedCancellation.operationId])).rows,
+        [{ result:receipt.body.data }]);
+      const shiftHistory = await http(e.psy,base+e.id+'/agenda-history?appointmentId='+shifted);
+      assert.deepEqual(shiftHistory.body.data.events.map(event => [event.revision,event.previousDate,event.date]),
+        [[1,date(166),date(169)]]);
       const cover = (await okBook(e,date(164),'11:00')).appointmentId;
       const exception = (day) => http(e.psy,'/availability/me/exceptions/'+day,{ isUnavailable:true,blocks:[] },'PUT');
       assert.deepEqual((await ordered(() => move(cover,date(175)), () => exception(date(175)))).map(result=>result.status),[200,409]);
@@ -1111,6 +1146,18 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.equal((await http(e.psy,zonePath)).body.data.timeZone,'UTC');
       assert.deepEqual(await slot(e,appointmentId),snapshot);
       assert.deepEqual(await slot(e,phoenix.body.data.appointmentId),current);
+
+      const beforeSuspension = { appointmentId:phoenix.body.data.appointmentId,expectedRevision:0,operationId:randomUUID() };
+      const professionalCancellation = await expectOk(e.psy,e,'cancel',beforeSuspension);
+      assert.equal(professionalCancellation.scheduleRevision,1);
+      await client.query("UPDATE psychologist_profiles SET approval_status='suspended' WHERE user_id=$1",[e.psy]);
+      assert.ok([401,403,404].includes((await consult(e.psy,e,'cancel',beforeSuspension)).status));
+      const retainedPath = base + 'calendar?' + new URLSearchParams({ from:date(169),through:date(175) });
+      const ownWhileSuspended = await http(e.pac,retainedPath);
+      assert.equal(ownWhileSuspended.status,200);
+      const retainedSlot = ownWhileSuspended.body.data.find(row=>row.id===e.id).appointments.find(item=>item.id===moving);
+      assert.deepEqual([retainedSlot.id,retainedSlot.canCancel,retainedSlot.scheduleRevision], [moving,true,1]);
+      assert.equal((await expectOk(e.pac,e,'cancel',{ appointmentId:moving,expectedRevision:retainedSlot.scheduleRevision })).scheduleRevision,2);
     });
   } finally {
     db.query=original.query;

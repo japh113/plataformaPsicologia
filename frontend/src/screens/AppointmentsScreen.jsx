@@ -6,7 +6,7 @@ import { PatientAgendaLayout } from '../components/AgendaLayoutOptions';
 import CarePageHeader from '../components/CarePageHeader';
 import AgendaBooking from '../components/AgendaBooking';
 import { TemporalDatePicker, TemporalSelect } from '../components/TemporalPicker';
-import { agendaDate, appointmentLocalTime, appointmentZoneLabel } from '../components/episodeWorkspaceDates';
+import { agendaDate, agendaDayWindow, appointmentLocalTime, appointmentZoneLabel, appointmentsOnAgendaDay } from '../components/episodeWorkspaceDates';
 import { useCareRead } from '../components/useCareRead';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { getFirstCalendarAppointments } from '../mappers/appointments';
@@ -188,6 +188,8 @@ export default function AppointmentsScreen({
   const initialFocusedDate = viewContext?.anchorDate || viewContext?.date || todayDate;
   const initialSelectedDate = typeof viewContext?.date !== 'undefined' ? viewContext.date : (isPsychologist ? todayDate : '');
   const [selectedDate, setSelectedDate] = useState(() => initialSelectedDate);
+  const [dayContext, setDayContext] = useState(() => isPsychologist ? viewContext?.agendaDay : null);
+  const agendaDay = consolidated ? dayContext : null;
   const [statusFilter, setStatusFilter] = useState(viewContext?.statusFilter ?? 'todos');
   const [statusFilters, setStatusFilters] = useState(viewContext?.statusFilters ?? []);
   const [listOffset, setListOffset] = useState(viewContext?.listOffset ?? 0);
@@ -285,7 +287,10 @@ export default function AppointmentsScreen({
   const rangeThrough = days.at(-1)?.isoDate;
   const calendarPath = (from, through) => '/admissions/consultations/calendar?' + new URLSearchParams({ from, through });
   const calendarScope = JSON.stringify([episodeCalendar?.scope, episodeCalendar?.revision]);
-  const windowRead = useCareRead(episodeCalendar && rangeFrom ? calendarPath(rangeFrom, rangeThrough) : null, null, calendarScope);
+  const extraDays = agendaDay && agendaDayWindow(agendaDay.date);
+  const windowFrom = extraDays && extraDays.from < rangeFrom ? extraDays.from : rangeFrom;
+  const windowThrough = extraDays && extraDays.through > rangeThrough ? extraDays.through : rangeThrough;
+  const windowRead = useCareRead(episodeCalendar && rangeFrom ? calendarPath(windowFrom, windowThrough) : null, null, calendarScope);
   const outside = episodeCalendar && selectedDate && (selectedDate < rangeFrom || selectedDate > rangeThrough);
   const outsideRead = useCareRead(outside ? calendarPath(selectedDate, selectedDate) : null, null, calendarScope);
   useVisibleCareRefresh(() => {
@@ -307,26 +312,28 @@ export default function AppointmentsScreen({
     ? windowRead.error || outsideRead.error || (windowRead.incomplete || outsideRead.incomplete ? 'Se alcanzó el límite de consulta.' : '')
     : previousFirstAppointmentsError;
   const displayAppointments = useMemo(() => firstAppointments ? [...appointments, ...firstAppointments] : appointments, [appointments, firstAppointments]);
-  const counts = useMemo(() => agendaCounts(windowSlots, Boolean(windowRead.data) && !windowRead.incomplete),
-    [windowSlots, windowRead.data, windowRead.incomplete]);
+  const dayResult = useMemo(() => agendaDay && appointmentsOnAgendaDay(windowSlots, agendaDay), [agendaDay, windowSlots]);
+  const counts = useMemo(() => agendaCounts(dayResult?.rows ?? windowSlots,
+    Boolean(windowRead.data) && !windowRead.incomplete && !dayResult?.incomplete),
+  [dayResult, windowSlots, windowRead.data, windowRead.incomplete]);
+  const listUnknown = firstAppointmentsUnknown || Boolean(dayResult?.incomplete) || (!agendaDay && legacyCalendarUnknown);
+  const matchesAppointmentFilters = useCallback((appointment) => {
+    const operationalStatus = appointment.source === 'episode' || appointment.estado !== 'pendiente'
+      ? agendaStatus(appointment) : getAppointmentDisplayStatus(appointment) === 'por cerrar' ? 'transcurrida' : 'programada';
+    const matchesOperationalStatus = !consolidated || statusFilters.length === 0 || statusFilters.includes(operationalStatus);
+    const matchesStatus = statusFilter === 'todos'
+      ? true
+      : statusFilter === 'pendiente'
+        ? ['pendiente', 'por cerrar'].includes(getAppointmentDisplayStatus(appointment))
+        : appointment.source === 'episode'
+          ? agendaStatus(appointment) === statusFilter
+          : statusFilter === 'transcurrida' ? getAppointmentDisplayStatus(appointment) === 'por cerrar'
+            : statusFilter === 'programada' ? getAppointmentDisplayStatus(appointment) === 'pendiente'
+              : appointment.estado === statusFilter;
+    return matchesOperationalStatus && matchesStatus && matchesSessionCoverageFilter(appointment) && matchesPatientTimelineFilter(appointment);
+  }, [consolidated, matchesPatientTimelineFilter, matchesSessionCoverageFilter, statusFilter, statusFilters]);
   const appointmentsForCalendar = useMemo(
-    () =>
-      displayAppointments.filter((appointment) => {
-        const operationalStatus = appointment.source === 'episode' || appointment.estado !== 'pendiente'
-          ? agendaStatus(appointment) : getAppointmentDisplayStatus(appointment) === 'por cerrar' ? 'transcurrida' : 'programada';
-        const matchesOperationalStatus = !consolidated || statusFilters.length === 0 || statusFilters.includes(operationalStatus);
-        const matchesStatus = statusFilter === 'todos'
-          ? true
-          : statusFilter === 'pendiente'
-            ? ['pendiente', 'por cerrar'].includes(getAppointmentDisplayStatus(appointment))
-            : appointment.source === 'episode'
-              ? agendaStatus(appointment) === statusFilter
-              : statusFilter === 'transcurrida' ? getAppointmentDisplayStatus(appointment) === 'por cerrar'
-                : statusFilter === 'programada' ? getAppointmentDisplayStatus(appointment) === 'pendiente'
-                  : appointment.estado === statusFilter;
-        return matchesOperationalStatus && matchesStatus && matchesSessionCoverageFilter(appointment) && matchesPatientTimelineFilter(appointment);
-      }),
-    [consolidated, displayAppointments, matchesPatientTimelineFilter, matchesSessionCoverageFilter, statusFilter, statusFilters],
+    () => displayAppointments.filter(matchesAppointmentFilters), [displayAppointments, matchesAppointmentFilters],
   );
   const activeSummaryFilter = useMemo(() => {
     if ((consolidated || statusFilter === 'completada') && sessionCoverageFilter === 'missing') {
@@ -343,7 +350,7 @@ export default function AppointmentsScreen({
 
     return 'none';
   }, [consolidated, sessionCoverageFilter, statusFilter]);
-  const hasActiveFilters = Boolean(selectedDate) || statusFilters.length > 0 || statusFilter !== 'todos' || sessionCoverageFilter !== 'todos' || patientTimelineFilter !== 'todos';
+  const hasActiveFilters = Boolean(agendaDay || selectedDate) || statusFilters.length > 0 || statusFilter !== 'todos' || sessionCoverageFilter !== 'todos' || patientTimelineFilter !== 'todos';
   const appointmentsEmptyState = useMemo(
     () =>
       getAppointmentsEmptyStateCopy({
@@ -448,9 +455,9 @@ export default function AppointmentsScreen({
     return grouped;
   }, [appointmentsForCalendar, monthDates]);
 
-  const filteredAppointments = appointmentsForCalendar.filter(appointment => selectedDate
+  const filteredAppointments = dayResult ? dayResult.rows.filter(matchesAppointmentFilters) : appointmentsForCalendar.filter(appointment => selectedDate
     ? appointment.fecha === selectedDate : !episodeCalendar || (appointment.fecha >= rangeFrom && appointment.fecha <= rangeThrough));
-  if (consolidated) filteredAppointments.sort((left, right) =>
+  if (consolidated && !dayResult) filteredAppointments.sort((left, right) =>
     left.fecha.localeCompare(right.fecha) || left.hora24.localeCompare(right.hora24) ||
     (left.episodeAppointment?.startsAt || '').localeCompare(right.episodeAppointment?.startsAt || '') ||
     (left.source || '').localeCompare(right.source || '') || String(left.id).localeCompare(String(right.id)));
@@ -459,7 +466,7 @@ export default function AppointmentsScreen({
   const { page, pageCount, firstRow } = agendaPage(filteredAppointments.length, pageSize, listOffset, focusIndex);
   const visibleAppointments = consolidated ? filteredAppointments.slice(firstRow, firstRow + pageSize) : filteredAppointments;
   const calendarContext = {
-    date: selectedDate, anchorDate: calendarAnchorDate, calendarView, statusFilter, statusFilters, sessionCoverageFilter, patientTimelineFilter, layout, listOffset: firstRow,
+    date: selectedDate, agendaDay, anchorDate: calendarAnchorDate, calendarView, statusFilter, statusFilters, sessionCoverageFilter, patientTimelineFilter, layout, listOffset: firstRow,
   };
   useEffect(() => {
     if (!focusedAppointment || lastFocusedAppointment.current === focusedAppointment) return;
@@ -915,6 +922,7 @@ export default function AppointmentsScreen({
     return true;
   };
   const handleSelectDate = (date) => {
+    setDayContext(null);
     setListOffset(0);
     setFocusedAppointment(null);
     setSelectedDate(date);
@@ -947,6 +955,7 @@ export default function AppointmentsScreen({
     setPatientTimelineFilter('todos');
   };
   function navigateCalendar(anchor, view = calendarView) {
+    if (anchor !== calendarAnchorDate) setDayContext(null);
     setListOffset(0);
     setFocusedAppointment(null);
     setCalendarAnchorDate(anchor);
@@ -962,10 +971,12 @@ export default function AppointmentsScreen({
   const handleMoveCalendar = direction => navigateCalendar(calendarView === 'month'
     ? shiftDateByMonths(calendarAnchorDate, direction) : shiftDateByDays(calendarAnchorDate, direction * 7));
   const handleResetCalendar = () => {
+    setDayContext(null);
     navigateCalendar(todayDate);
     if (!consolidated && selectedDate) handleSelectDate(isPsychologist ? todayDate : '');
   };
   const handleClearFilters = () => {
+    setDayContext(null);
     setSelectedDate('');
     setListOffset(0);
     setFocusedAppointment(null);
@@ -1387,13 +1398,15 @@ export default function AppointmentsScreen({
   const appointmentList = (
         <div className="care-card agenda-appointment-list">
           <div className="agenda-list-heading mb-4">
-            <h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 shrink-0 text-indigo-500" size={20} aria-hidden="true" /> {consolidated && selectedDate ? 'Citas del ' + agendaDate(selectedDate) : 'Citas registradas'}</h3>
+            <h3 className="text-lg font-bold text-gray-800 flex items-center"><Calendar className="mr-2 shrink-0 text-indigo-500" size={20} aria-hidden="true" /> {agendaDay || (consolidated && selectedDate) ? 'Citas del ' + agendaDate(agendaDay?.date || selectedDate) : 'Citas registradas'}</h3>
             <span className="whitespace-nowrap text-xs text-gray-500 font-semibold">
-              {firstAppointmentsUnknown || legacyCalendarUnknown
+              {listUnknown
                 ? filteredAppointments.length === 0 ? 'Por confirmar' : `${filteredAppointments.length} ${filteredAppointments.length === 1 ? 'confirmado' : 'confirmados'}`
                 : `${filteredAppointments.length} ${filteredAppointments.length === 1 ? 'resultado' : 'resultados'}`}
             </span>
           </div>
+          {agendaDay && <p className="care-muted mb-3 text-sm">Listado e indicadores del día según {appointmentZoneLabel(agendaDay.timeZone)}.</p>}
+          {dayResult?.incomplete && <p role="status" className="care-muted mb-3 text-sm">Hay citas cuyo horario aún no se pudo confirmar.</p>}
           {consolidated && filteredAppointments.some(row => row.source === 'episode') && <div className="agenda-appointment-columns" aria-hidden="true">
             <span>{isPsychologist ? 'Paciente y consulta' : 'Profesional y consulta'}</span><span>Horario</span><span>Estado</span><span>Acciones</span>
           </div>}
@@ -1509,7 +1522,7 @@ export default function AppointmentsScreen({
                 </div>
               );
             })}
-            {filteredAppointments.length === 0 && !firstAppointmentsUnknown && !legacyCalendarUnknown && (
+            {filteredAppointments.length === 0 && !listUnknown && (
               <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-8 text-center">
                 <p className="text-sm font-semibold text-slate-700">{appointmentsEmptyState.title}</p>
                 <p className="mt-2 text-sm text-slate-500">{appointmentsEmptyState.description}</p>
@@ -1577,7 +1590,7 @@ export default function AppointmentsScreen({
             selectedDate={selectedDate} onChange={onEpisodeAppointmentChange} />
         </> : consolidated && !isPsychologist ? <PatientAgendaLayout layout={layout} onLayout={setLayout} /> : null} />
       {consolidated ? <>
-        <section className="agenda-indicators" aria-label="Indicadores del período visible">
+        <section className="agenda-indicators" aria-label={agendaDay ? 'Indicadores del día según la zona de Agenda' : 'Indicadores del período visible'}>
           {agendaIndicators.map(([value, label, Icon, tone]) => {
             const active = statusFilters.includes(value);
             return <button key={value} type="button" className="care-indicator agenda-indicator" data-tone={tone}
@@ -1597,6 +1610,8 @@ export default function AppointmentsScreen({
         </div>
         <div className="agenda-filter-summary">
           {hasActiveFilters && <ul aria-label="Filtros activos" className="care-filter-chips">
+            {agendaDay && <li><button type="button" className="care-filter-chip" aria-label="Quitar contexto de Citas de hoy" onClick={() => handleSelectDate('')}>
+              {agendaDate(agendaDay.date)} · {appointmentZoneLabel(agendaDay.timeZone)} <X size={14} aria-hidden="true" /></button></li>}
             {selectedDate && <li><button type="button" className="care-filter-chip" aria-label="Quitar filtro de fecha" onClick={() => handleSelectDate('')}>
               {agendaDate(selectedDate)} <X size={14} aria-hidden="true" /></button></li>}
             {agendaIndicators.filter(([value]) => statusFilters.includes(value)).map(([value, label]) =>

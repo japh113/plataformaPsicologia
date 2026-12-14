@@ -1048,9 +1048,9 @@ export default function App({onRestrictedSession}) {
     setVistaActiva('notas');
   };
 
-  const abrirAgenda = (date = '', openConfiguration = false, anchorDate) => {
-    setAppointmentsViewContext({ date, openConfiguration, anchorDate, nonce: Date.now() });
-    navigateFromMenu('appointments');
+  const abrirAgenda = (date = '', openConfiguration = false, anchorDate, agendaDay) => {
+    setAppointmentsViewContext({ date, openConfiguration, anchorDate, agendaDay, nonce: Date.now() });
+    navigateFromMenu('appointments', true);
   };
 
   const handleInputChange = (e) => {
@@ -1799,10 +1799,13 @@ export default function App({onRestrictedSession}) {
     }
     return careOverview.refreshAppointments(true);
   };
-  const navigateFromMenu = view => {
+  const navigateFromMenu = (view, preserveAgendaContext = false) => {
     calendarNavigation.current?.abort();
     requestNavigation.clearDestination();
     setCalendarCare(null);
+    if (view === 'appointments' && !preserveAgendaContext) {
+      setAppointmentsViewContext(context => context.agendaDay ? { ...context, agendaDay: undefined } : context);
+    }
     if (view === 'appointments' && firstAppointments !== null && !episodeCalendar) void careOverview.refreshAppointments();
     setVistaActiva(view);
   };
@@ -1834,7 +1837,7 @@ export default function App({onRestrictedSession}) {
       if ([403, 404].includes(failure.status)) refreshEpisodeAppointments();
     }
   };
-  const backToCalendar = () => navigateFromMenu('appointments');
+  const backToCalendar = () => navigateFromMenu('appointments', true);
   const openFromDirectory = patient => abrirNotas(patient, { origin: { scope: appointmentScope } });
   const backFromNotes = () => {
     if (isPsychologist && unifiedScope && notesOrigin?.scope === appointmentScope) {
@@ -1973,7 +1976,7 @@ export default function App({onRestrictedSession}) {
           relationshipInvitePreview={relationshipInvitePreview}
           onOpenPatient={abrirNotas}
           onNewPatient={() => setMostrarModalNuevoPaciente(true)}
-          onViewAppointments={(date, anchorDate) => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '', false, anchorDate)}
+          onViewAppointments={(date, anchorDate, agendaDay) => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '', false, anchorDate, agendaDay)}
           onRetryFollowUp={refreshPatientFollowUp}
           onToggleTask={toggleTask}
           onRequestCareRelationship={handleRequestCareRelationship}

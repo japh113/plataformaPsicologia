@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { apiRequest } from '../api/client';
+import { agendaDate, appointmentZoneLabel } from './episodeWorkspaceDates';
 
 import { AgendaWrites } from './useAgendaWrites';
 
@@ -14,6 +15,7 @@ export function AgendaWritesProvider({ children, onReconciled }) {
     const attempt = previous ?? {
       key, url, payload: { ...payload, confirmed: true, operationId: crypto.randomUUID() },
     };
+    if (attempt.url.endsWith('/cancel')) setMessage('');
     attempt.busy = true;
     requests.current.set(key, attempt);
     setAttempts([...requests.current.values()]);
@@ -22,6 +24,10 @@ export function AgendaWritesProvider({ children, onReconciled }) {
       requests.current.delete(key);
       return result.data;
     } catch (error) {
+      if (error.agendaCancellation) {
+        const { date, time, timeZone } = error.agendaCancellation;
+        setMessage(`La cita ahora figura el ${agendaDate(date)} a las ${time} (${appointmentZoneLabel(timeZone)}). Abre una nueva confirmación para cancelar ese horario.`);
+      }
       if ((!error.status || error.status >= 500) || (previous && error.status === 429)) {
         attempt.uncertain = true;
         error.agendaUncertain = true;
@@ -44,9 +50,11 @@ export function AgendaWritesProvider({ children, onReconciled }) {
         await onReconciled();
       }
     } catch (error) {
-      setMessage(error.agendaUncertain
-        ? 'El resultado sigue por confirmar. Puedes volver a consultar la misma operación.'
-        : error.message);
+      if (!error.agendaCancellation) {
+        setMessage(error.agendaUncertain
+          ? 'El resultado sigue por confirmar. Puedes volver a consultar la misma operación.'
+          : error.message);
+      }
       if ([401, 403, 404, 409].includes(error.status)) await onReconciled();
     }
   }
