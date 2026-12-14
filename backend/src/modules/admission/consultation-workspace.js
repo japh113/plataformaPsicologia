@@ -2,7 +2,9 @@ import { fail, uuid } from './admission.policy.js';
 
 export const documentWrites = ['save-session-draft', 'finalize-session-note', 'add-session-addendum'];
 export const documentOperations = ['session-documentation', ...documentWrites];
-export const workspaceReads = ['session-documentation', 'history-page', 'calendar'];
+export const agendaWrites = ['reschedule', 'no-show', 'correct-attendance'];
+export const agendaReads = ['slots', 'agenda-history'];
+export const workspaceReads = ['session-documentation', 'history-page', 'calendar', ...agendaReads];
 
 const documentFields = ['evolution', 'interventions', 'observations', 'plan'];
 const invalid = () => fail('Entrada no válida.');
@@ -17,6 +19,12 @@ function dateOnly(value) {
 
 export function validateWorkspaceInput(operation, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid();
+  if (operation === 'slots') {
+    if (Object.keys(input).some(key => !['date', 'appointmentId'].includes(key)) ||
+      (Object.hasOwn(input, 'appointmentId') && !uuid(input.appointmentId))) throw invalid();
+    dateOnly(input.date);
+    return;
+  }
   if (operation === 'calendar' || operation === 'history-page') {
     const range = ['from', 'through'];
     const keys = operation === 'calendar' ? range : [
@@ -31,7 +39,7 @@ export function validateWorkspaceInput(operation, input) {
       return;
     }
     if ((input.view !== undefined && !['upcoming', 'recent', 'history'].includes(input.view)) ||
-      (input.status !== undefined && !['pending', 'completed', 'cancelled'].includes(input.status)) ||
+      (input.status !== undefined && !['pending', 'completed', 'cancelled', 'no_show'].includes(input.status)) ||
       (input.documentation !== undefined && !['pending', 'draft', 'finalized', 'original'].includes(input.documentation)) ||
       (input.limit !== undefined && !/^(?:[1-9]|1[0-9]|2[0-5])$/.test(input.limit)) ||
       ((input.beforeId === undefined) !== (input.beforeStart === undefined)) ||
@@ -39,7 +47,7 @@ export function validateWorkspaceInput(operation, input) {
         !/^\d{4}-\d{2}-\d{2}T/.test(input.beforeStart) || !Number.isFinite(Date.parse(input.beforeStart))))) throw invalid();
     return;
   }
-  if (operation === 'session-documentation') {
+  if (['session-documentation', 'agenda-history'].includes(operation)) {
     if (Object.keys(input).length !== 1 || !uuid(input.appointmentId)) throw invalid();
     return;
   }
@@ -54,5 +62,16 @@ export function validateWorkspaceInput(operation, input) {
     !documentFields.every(key => Object.hasOwn(input.fields, key) && validText(input.fields[key], 4000)) ||
     (operation === 'finalize-session-note' && !documentFields.some(key => input.fields[key].trim()))) {
     throw invalid();
+  }
+}
+
+export function validAgendaZone(value) {
+  if (typeof value !== 'string' || value.length > 80 ||
+    !/^(?:UTC|[A-Za-z_+-]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('es-MX', { timeZone: value });
+    return true;
+  } catch {
+    return false;
   }
 }

@@ -1,3 +1,4 @@
+import { AgendaWritesProvider } from './components/AgendaWrites';
 import {publicCareRequestsEnabled, selectedProfessional} from './api/careRequests';
 import {usePublicCareRequests} from './utils/usePublicCareRequests';
 import PublicCareRequestNotice from './components/PublicCareRequestNotice';
@@ -164,6 +165,7 @@ export default function App({onRestrictedSession}) {
   const [savingAvailabilityException, setSavingAvailabilityException] = useState(false);
   const [availabilityExceptionActionError, setAvailabilityExceptionActionError] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
+  const calendarNavigation = useRef(null);
   const [calendarCare, setCalendarCare] = useState(null);
   const [notesOrigin, setNotesOrigin] = useState(null);
   const [invitationSession, setInvitationSession] = useState(0);
@@ -1046,9 +1048,9 @@ export default function App({onRestrictedSession}) {
     setVistaActiva('notas');
   };
 
-  const abrirAgenda = (date = '') => {
-    setAppointmentsViewContext({ date, nonce: Date.now() });
-    navigateFromMenu('appointments');
+  const abrirAgenda = (date = '', openConfiguration = false, anchorDate, agendaDay) => {
+    setAppointmentsViewContext({ date, openConfiguration, anchorDate, agendaDay, nonce: Date.now() });
+    navigateFromMenu('appointments', true);
   };
 
   const handleInputChange = (e) => {
@@ -1777,32 +1779,65 @@ export default function App({onRestrictedSession}) {
   const calendarSelection = calendarCare?.scope === appointmentScope ? calendarCare : null;
   const episodeCalendar = careOverview.consultations.windowed ? {
     scope: careOverview.calendarScope, revision: careOverview.calendarRevision, assignments: careOverview.admissions.data,
+    consolidated: careOverview.consultations.agenda === true,
   } : null;
   const firstAppointments = unifiedScope && firstConsultationEnabled
     ? getFirstCalendarAppointments(careOverview.consultations.data, careOverview.admissions.data) : null;
   const firstAppointmentsUnknown = firstAppointments !== null && (!Array.isArray(careOverview.consultations.data) || careOverview.consultations.incomplete);
+  const consolidatedAgenda = careOverview.consultations.agenda === true;
+  const dashboardAgenda = consolidatedAgenda ? {
+    rows: careOverview.consultations.data ?? [],
+    incomplete: firstAppointmentsUnknown,
+    scope: careOverview.calendarScope,
+    revision: careOverview.calendarRevision,
+  } : null;
   const refreshEpisodeAppointments = () => {
     careOverview.invalidateAppointments();
     if (episodeCalendar) {
       careOverview.invalidateContext();
-      return;
+      if (!consolidatedAgenda) return;
     }
     return careOverview.refreshAppointments(true);
   };
-  const navigateFromMenu = view => {
+  const navigateFromMenu = (view, preserveAgendaContext = false) => {
+    calendarNavigation.current?.abort();
     requestNavigation.clearDestination();
     setCalendarCare(null);
+    if (view === 'appointments' && !preserveAgendaContext) {
+      setAppointmentsViewContext(context => context.agendaDay ? { ...context, agendaDay: undefined } : context);
+    }
     if (view === 'appointments' && firstAppointments !== null && !episodeCalendar) void careOverview.refreshAppointments();
     setVistaActiva(view);
   };
-  const openCareFromCalendar = (appointment, context) => {
-    if (!appointment.agreementId || !careOverview.admissions.data?.some(item => item.id === appointment.assignmentId
-      && item.episodeId === appointment.episodeId && item.agreementId === appointment.agreementId)) return;
-    setAppointmentsViewContext({ ...context, nonce: Date.now() });
-    setCalendarCare({ agreementId: appointment.agreementId, episodeId: appointment.episodeId, scope: appointmentScope });
-    setVistaActiva(isPsychologist ? 'my-patients' : 'my-care');
+  const openCareFromCalendar = async (appointment, context) => {
+    if (appointment.historicalOnly || !appointment.agreementId) return;
+    const controller = new AbortController();
+    const epoch = sessionEpoch.current;
+    calendarNavigation.current?.abort();
+    calendarNavigation.current = controller;
+    try {
+      const { data } = await apiRequest('/admissions/consultations/' + appointment.assignmentId, { signal: controller.signal });
+      if (controller.signal.aborted || epoch !== sessionEpoch.current) return;
+      const confirmedAgreement = data.agreementId ?? careOverview.admissions.data?.find(item =>
+        item.id === data.id && item.episodeId === data.episodeId && item.version === data.admissionVersion)?.agreementId;
+      if (data.status !== 'active' || data.id !== appointment.assignmentId || data.episodeId !== appointment.episodeId ||
+        confirmedAgreement !== appointment.agreementId) {
+        showErrorFeedback('Esta ficha de atención ya no está disponible desde Agenda.');
+        refreshEpisodeAppointments();
+        return;
+      }
+      setAppointmentsViewContext({ ...context, nonce: Date.now() });
+      setCalendarCare({ agreementId: confirmedAgreement, episodeId: data.episodeId, scope: appointmentScope });
+      setVistaActiva(isPsychologist ? 'my-patients' : 'my-care');
+    } catch (failure) {
+      if (controller.signal.aborted || epoch !== sessionEpoch.current || failure.status === 401) return;
+      showErrorFeedback([403, 404].includes(failure.status)
+        ? 'Esta ficha de atención ya no está disponible desde Agenda.'
+        : 'No pudimos verificar la ficha de atención. Puedes volver a intentarlo.');
+      if ([403, 404].includes(failure.status)) refreshEpisodeAppointments();
+    }
   };
-  const backToCalendar = () => navigateFromMenu('appointments');
+  const backToCalendar = () => navigateFromMenu('appointments', true);
   const openFromDirectory = patient => abrirNotas(patient, { origin: { scope: appointmentScope } });
   const backFromNotes = () => {
     if (isPsychologist && unifiedScope && notesOrigin?.scope === appointmentScope) {
@@ -1845,7 +1880,7 @@ export default function App({onRestrictedSession}) {
       const upcoming = firstAppointments !== null && <section aria-label="Próximas citas" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-slate-900">{episodeCalendar ? 'Próxima cita por atención' : 'Próximas citas'}</h2>
-          <button type="button" className="font-semibold text-indigo-700" onClick={() => abrirAgenda()}>Ver Mis citas</button>
+          <button type="button" className="font-semibold text-indigo-700" onClick={() => abrirAgenda('', false, future[0]?.fecha)}>Ver Mis citas</button>
         </div>
         {(firstAppointmentsUnknown || clinicalUnknown) && <p role="status">Hay citas por confirmar.</p>}
         {future.map(item => <p key={(item.source ?? 'legacy') + ':' + item.id}>
@@ -1861,7 +1896,7 @@ export default function App({onRestrictedSession}) {
         initialInvitation={careProcess?.mode === 'invitacion' ? careProcess.id : undefined}
         initialAgreement={calendarSelection?.agreementId ?? (careProcess?.mode === 'acuerdo' ? careProcess.id : undefined)}
         initialEpisode={calendarSelection?.episodeId}
-        onReturnCalendar={calendarSelection ? backToCalendar : undefined} followUp={followUp} upcoming={upcoming}
+        onReturnCalendar={calendarSelection ? backToCalendar : undefined} followUp={followUp} upcoming={upcoming} consolidatedAgenda={consolidatedAgenda}
         clinical={{ patients: authorizedPatients, onOpenPatient: openFromDirectory,
           clinicalUnknown, clinicalError: errorCarga || (clinicalAccess.current.denied ? 'No pudimos confirmar el acceso a los expedientes.' : ''),
           onRefreshClinical: () => cargarDatos({ recheckAccess: true }) }} />;
@@ -1926,6 +1961,12 @@ export default function App({onRestrictedSession}) {
       return (
         <DashboardScreen
           currentUser={currentUser}
+          episodeAgenda={dashboardAgenda}
+          onOpenCare={() => navigateFromMenu(isPsychologist ? 'my-patients' : 'my-care')}
+          onOpenSpecificCare={openCareFromCalendar}
+          onConfigureAgenda={() => abrirAgenda('', true)}
+          onAppointmentChange={refreshEpisodeAppointments}
+          legacyUnknown={legacyCalendarUnknown}
           bilateralInvitationsEnabled={patientCare}
           directoryEnabled={directoryEnabled}
           patients={pacientes}
@@ -1935,7 +1976,7 @@ export default function App({onRestrictedSession}) {
           relationshipInvitePreview={relationshipInvitePreview}
           onOpenPatient={abrirNotas}
           onNewPatient={() => setMostrarModalNuevoPaciente(true)}
-          onViewAppointments={() => abrirAgenda(isPsychologist ? todayDate : '')}
+          onViewAppointments={(date, anchorDate, agendaDay) => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '', false, anchorDate, agendaDay)}
           onRetryFollowUp={refreshPatientFollowUp}
           onToggleTask={toggleTask}
           onRequestCareRelationship={handleRequestCareRelationship}
@@ -1977,6 +2018,10 @@ export default function App({onRestrictedSession}) {
           viewContext={appointmentsViewContext}
           firstAppointments={firstAppointments} firstAppointmentsUnknown={firstAppointmentsUnknown}
           episodeCalendar={episodeCalendar}
+          agendaSettings={consolidatedAgenda && isPsychologist ? {
+            options: dashboardAgenda.rows.filter(row => row.canBook && row.patientName),
+            incomplete: firstAppointmentsUnknown,
+          } : null}
           firstAppointmentsError={careOverview.consultations.error || (careOverview.consultations.incomplete ? 'Se alcanzó el límite de consulta.' : '')} onOpenFirstAppointment={openCareFromCalendar}
           onEpisodeAppointmentChange={refreshEpisodeAppointments}
           onOpenCareDirectory={firstAppointments !== null && isPsychologist ? () => navigateFromMenu('my-patients') : undefined}
@@ -2195,7 +2240,9 @@ export default function App({onRestrictedSession}) {
               </button>
             </section>
           )}
-          {renderMainContent()}
+          <AgendaWritesProvider key={appointmentScope} onReconciled={refreshEpisodeAppointments}>
+            {renderMainContent()}
+          </AgendaWritesProvider>
         </div>
       </main>
     </div>

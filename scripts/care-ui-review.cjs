@@ -6,11 +6,30 @@ const { chromium, request } = require('playwright');
 const root = process.env.REVIEW_BASE;
 const results = [], events = [], screenshots = [];
 let browser, professional, patient, current, expected, selectedPage, selfInterview, directedInterview;
+let interviewRevokedAt;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const heading = (scope, name) => scope.getByRole('heading', { name, exact: true });
 const nav = (page, desktop = false) => page.getByRole('navigation', { name: 'Navegación ' + (desktop ? 'principal' : 'móvil') });
 const save = () => fs.writeFileSync('/control/results.json', JSON.stringify({ results, events, screenshots }, null, 2));
 const summary = (page, title) => page.locator('summary').filter({ hasText: title });
+const civilDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: 'UTC' });
+const shortCivilDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'UTC' });
+const civilMonth = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const agendaDateTrigger = page => page.getByRole('button', { name: /^Ir a una fecha/ });
+
+async function selectAgendaDate(page, date) {
+  await agendaDateTrigger(page).click();
+  const picker = page.getByRole('dialog', { name: 'Ir a una fecha' });
+  const dateValue = new Date(date + 'T00:00:00Z');
+  const month = civilMonth.format(dateValue);
+  const day = button(picker, civilDate.format(dateValue));
+  const caption = picker.getByRole('button', { name: /^Cambiar mes y año/ });
+  if (!(await caption.getAttribute('aria-label')).toLowerCase().includes(month.toLowerCase())) {
+    await caption.click();
+    await button(picker, month[0].toLocaleUpperCase('es-MX') + month.slice(1)).click();
+  }
+  await day.click();
+}
 
 async function screenshot(id, page) {
   const file = 'screenshots/' + id + '.png';
@@ -62,6 +81,16 @@ async function login(who, width) {
   page.on('pageerror', () => events.push({ scenario: current, type: 'pageerror', expected: false }));
   page.on('response', response => {
     if (response.status() >= 400) events.push({ scenario: current, type: 'http', status: response.status(), expected: expected.has(response.status()) });
+    if (current === 'CARE04' && directedInterview) {
+      const endpoint = new URL(response.url()).pathname;
+      const detail = '/api/admissions/consultations/' + directedInterview.id;
+      if (endpoint === detail + '/revoke-admission' && response.ok()) interviewRevokedAt = Date.now();
+      if (response.status() === 404 && !expected.has(404)) console.log('CARE04 unexpected response', JSON.stringify({
+        method: response.request().method(), route: endpoint.replace(/[a-f0-9-]{36}/g, ':id'), sameAssignment: endpoint === detail,
+        acknowledged: Boolean(interviewRevokedAt),
+        requestedBeforeAcknowledgement: Boolean(interviewRevokedAt && response.request().timing().startTime <= interviewRevokedAt),
+      }));
+    }
     if (response.status() === 429 && !expected.has(429)) {
       const endpoint = new URL(response.url()).pathname.replace(/[a-f0-9-]{36}/g, ':id');
       console.log('Unexpected 429', endpoint, response.headers()['retry-after'], response.headers()['ratelimit']);
@@ -542,13 +571,13 @@ async function main() {
     await button(nav(professional, true), 'Agenda').click();
     await professional.reload();
     await button(nav(professional, true), 'Agenda').click();
-    await professional.locator('main input[type=date]').first().fill(bookedDay);
+    await selectAgendaDate(professional, bookedDay);
     await professional.getByText(new RegExp(bookedDay + ' · 10:00 · 60 minutos · Completada')).waitFor();
     await screenshot('12-agenda-psicologo', professional);
     await button(professional, 'Abrir ficha de atención').click();
     await appointmentRow(statusBox(professional), '10:00', 'Completada').waitFor();
     await button(professional, 'Volver a Agenda').click();
-    assert.equal(await professional.locator('main input[type=date]').first().inputValue(), bookedDay);
+    assert.equal(await agendaDateTrigger(professional).innerText(), shortCivilDate.format(new Date(bookedDay + 'T00:00:00Z')));
     await openProfessional();
 
     selectedPage = patient;
@@ -556,7 +585,7 @@ async function main() {
     await button(nav(patient), 'Mis citas').press('Enter');
     assert.equal(await button(nav(patient), 'Mis citas').getAttribute('aria-current'), 'page');
     assert.equal(await button(nav(patient), 'Mi atención').getAttribute('aria-current'), null);
-    await patient.locator('main input[type=date]').first().fill(bookedDay);
+    await selectAgendaDate(patient, bookedDay);
     await patient.getByText(new RegExp(bookedDay + ' · 10:00 · 60 minutos · Completada')).waitFor();
     await screenshot('13-mis-citas-paciente', patient);
     await button(patient, 'Abrir ficha de atención').click();
@@ -564,7 +593,7 @@ async function main() {
     await appointmentRow(detail, '10:00', 'Completada').waitFor();
     assert.doesNotMatch(await detail.innerText(), /Evolución ficticia reservada|Adenda ficticia reservada|Nota finalizada|documentación pendiente/i);
     await button(patient, 'Volver a Mis citas').click();
-    assert.equal(await patient.locator('main input[type=date]').first().inputValue(), bookedDay);
+    assert.equal(await agendaDateTrigger(patient).innerText(), shortCivilDate.format(new Date(bookedDay + 'T00:00:00Z')));
     assert.deepEqual(legacyAppointmentWrites, []);
 
     const clinician = await login('bp3', 1280);
@@ -774,15 +803,40 @@ async function main() {
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
     await button(patient, 'Retirar consentimiento de entrevista').click();
     const revoke = patient.getByRole('dialog', { name: 'Retirar consentimiento de entrevista' });
-    const withdrawalReferences = patient.waitForResponse(response =>
-      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/admissions/consultations/withdrawals');
+    const consultationPath = '/api/admissions/consultations/' + directedInterview.id;
+    const withdrawalPath = '/api/admissions/consultations/withdrawals';
+    let revoked = false;
+    const readsAfterRevocation = [];
+    const withdrawalReads = new Set();
+    const recordRevocation = response => {
+      if (response.request().method() === 'POST'
+        && new URL(response.url()).pathname === consultationPath + '/revoke-admission' && response.ok()) revoked = true;
+    };
+    const recordRevokedReads = request => {
+      if (!revoked || request.method() !== 'GET') return;
+      const path = new URL(request.url()).pathname;
+      if (path === consultationPath) readsAfterRevocation.push(request.method());
+      if (path === withdrawalPath) withdrawalReads.add(request);
+    };
+    patient.on('response', recordRevocation);
+    patient.on('request', recordRevokedReads);
+    // The context refresh can abort a withdrawal read after its headers arrive.
+    const withdrawalReferences = patient.waitForEvent('requestfinished', request => withdrawalReads.has(request))
+      .then(async request => {
+        const response = await request.response();
+        return { status: response.status(), body: await response.json() };
+      });
     await button(revoke, 'Confirmar').click();
-    await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
     const references = await withdrawalReferences;
-    assert.equal(references.status(), 200);
-    assert.ok((await references.json()).data.some(reference => reference.assignmentId === directedInterview.id
+    assert.equal(references.status, 200);
+    assert.ok(references.body.data.some(reference => reference.assignmentId === directedInterview.id
       && reference.episodeId === directedInterview.episodeId && reference.consentId === consentId));
+    await patient.getByText('Historial de atenciones', { exact: true }).waitFor();
     await button(patient, 'Retirar consentimiento de tratamiento').waitFor();
+    patient.off('response', recordRevocation);
+    patient.off('request', recordRevokedReads);
+    assert.equal(revoked, true);
+    assert.deepEqual(readsAfterRevocation, []);
     await screenshot('14-historial-paciente', patient);
   });
   await scenario('CARE05', async () => {
@@ -846,7 +900,7 @@ async function main() {
     assert.equal(await patient.getByText(/Última sesión|documentación pendiente|Documentar sesión/).count(), 0);
     await screenshot('23-ficha-paciente-movil', patient);
     await button(nav(patient),'Mis citas').click();
-    await patient.locator('main input[type=date]').first().fill(day(7));
+    await selectAgendaDate(patient, day(7));
     await button(patient,'Cancelar cita').click();
     await button(patient.getByRole('dialog',{name:'Cancelar cita'}),'Confirmar').click();
     await patient.getByText(new RegExp(day(7)+' · 11:00 · 60 minutos · Cancelada')).waitFor();
@@ -855,7 +909,7 @@ async function main() {
     await focus(professional);
     await reserve(day(7));
     await button(nav(professional,true),'Agenda').click();
-    await professional.locator('main input[type=date]').first().fill(day(7));
+    await selectAgendaDate(professional, day(7));
     await professional.getByText(new RegExp(day(7)+' · 11:00 · 60 minutos · Cancelada')).waitFor();
     await professional.getByText(new RegExp(day(7)+' · 11:00 · 60 minutos · Pendiente')).waitFor();
   });

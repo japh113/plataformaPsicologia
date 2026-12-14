@@ -1,3 +1,4 @@
+import CarePageHeader from '../components/CarePageHeader';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, CalendarDays, FileText, CheckSquare, X } from 'lucide-react';
 import CareQuickIndicators from '../components/CareQuickIndicators';
@@ -225,16 +226,12 @@ export default function PatientsScreen({ currentUser, patients, onOpenPatient, d
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      <div className={directory ? 'flex flex-wrap items-start justify-between gap-3' : undefined}>
-        <div>
-          <h2 id={directory?.headingId} ref={directory?.headingRef} tabIndex={directory ? -1 : undefined}
-            className={directory ? 'care-page-title' : 'text-xl md:text-2xl font-bold text-gray-800'}>{isPsychologist ? (directory ? 'Mis pacientes' : 'Mis Pacientes') : 'Mi Seguimiento'}</h2>
-          <p className={directory ? 'mt-2 text-sm care-muted' : 'text-sm md:text-base text-gray-500'}>
-            {directory ? 'Consulta tus atenciones y expedientes autorizados.' : isPsychologist ? 'Busca expedientes, prioriza riesgo y abre acciones rápidas.' : 'Consulta tu perfil, tu motivo de atención y tu progreso actual.'}
-          </p>
-        </div>
-        {directory?.headerAction}
-      </div>
+      {directory ? <CarePageHeader title="Mis pacientes" description="Consulta tus atenciones y expedientes autorizados."
+        headingId={directory.headingId} headingRef={directory.headingRef} actions={directory.headerAction} />
+        : <div>
+          <h2 className="text-xl md:text-2xl font-bold text-gray-800">{isPsychologist ? 'Mis Pacientes' : 'Mi Seguimiento'}</h2>
+          <p className="text-sm md:text-base text-gray-500">{isPsychologist ? 'Busca expedientes, prioriza riesgo y abre acciones rápidas.' : 'Consulta tu perfil, tu motivo de atención y tu progreso actual.'}</p>
+        </div>}
 
       {directory && <CareQuickIndicators filters={careFilters} onFilter={changeCareFilter} counts={careCounts} />}
       {isPsychologist && !directory && (

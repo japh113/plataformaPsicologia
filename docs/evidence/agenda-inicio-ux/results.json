@@ -1,0 +1,42 @@
+{
+  "chromium": "156.0.8078.4",
+  "failures": [],
+  "observations": [
+    {
+      "audience": "profesional",
+      "status": 404,
+      "path": "/api/admissions/consultations/:id"
+    },
+    {
+      "audience": "profesional",
+      "status": 409,
+      "path": "/api/admissions/consultations/agenda-zone"
+    },
+    {
+      "audience": "profesional",
+      "status": 429,
+      "path": "/api/admissions/consultations/:id/reschedule"
+    },
+    {
+      "audience": "profesional",
+      "status": 503,
+      "path": "/api/admissions/consultations/:id/slots"
+    }
+  ],
+  "exactRescheduleReplay": true,
+  "sameDayReschedule": true,
+  "professionalNavigationWithoutAdmissionList": true,
+  "deniedNavigationRemainsInAgenda": true,
+  "patientNavigation": true,
+  "coverageConflict": true,
+  "validZoneChange": true,
+  "attendanceHistory": true,
+  "completeInlineCalendar": true,
+  "sharedLayoutControls": true,
+  "booking": true,
+  "multipleStatusFilters": true,
+  "localPagination": true,
+  "uncertainAvailabilityAndRecovery": true,
+  "professionalHomeWithoutAppointments": true,
+  "patientHomeWithoutBookings": true
+}

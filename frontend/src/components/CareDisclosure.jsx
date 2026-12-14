@@ -25,23 +25,23 @@ export function CareDisclosure({ label, children, icon: Icon, caption, keepMount
   </details>;
 }
 
-export function SensitiveAction({ label, description, disabled, onConfirm }) {
+export function SensitiveAction({ label, description, disabled, confirmationDisabled, onOpen, onClose, onConfirm }) {
   const dialog = useRef(null);
   const trigger = useRef(null);
   const id = useId();
   return <>
     <button ref={trigger} type="button" className="care-sensitive min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800 hover:bg-red-50 disabled:opacity-50"
-      disabled={disabled} onClick={() => dialog.current.showModal()}>{label}</button>
+      disabled={disabled} onClick={() => { onOpen?.(); dialog.current.showModal(); }}>{label}</button>
     <dialog ref={dialog} aria-labelledby={id} aria-describedby={id + '-description'}
       className="care-dialog w-[min(28rem,calc(100%-2rem))] rounded-2xl p-5 text-slate-950 shadow-xl backdrop:bg-slate-950/55 sm:p-6"
-      onClose={() => trigger.current?.focus()}>
+      onClose={() => { onClose?.(); trigger.current?.focus(); }}>
       <h3 id={id} className="text-lg font-bold">{label}</h3>
       <p id={id + '-description'} className="mt-2 text-slate-700">{description}</p>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <button autoFocus type="button" className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 font-semibold"
           onClick={() => dialog.current.close()}>Volver</button>
         <button type="button" className="min-h-11 rounded-lg bg-red-800 px-4 py-2 font-semibold text-white disabled:opacity-50"
-          disabled={disabled} onClick={() => { dialog.current.close(); onConfirm(); }}>Confirmar</button>
+          disabled={disabled || confirmationDisabled} onClick={() => { dialog.current.close(); onConfirm(); }}>Confirmar</button>
       </div>
     </dialog>
   </>;

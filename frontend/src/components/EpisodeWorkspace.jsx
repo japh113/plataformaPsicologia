@@ -6,7 +6,7 @@ import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { CareDisclosure } from './CareDisclosure';
 import AppointmentWorkspaceSummary from './AppointmentWorkspaceSummary';
 import EpisodeHistory from './EpisodeHistory';
-import { agendaDate } from './episodeWorkspaceDates';
+import { agendaDate, appointmentLocalTime, appointmentZoneLabel } from './episodeWorkspaceDates';
 
 const documentationLabel = {
   pending: 'Por documentar',
@@ -14,18 +14,20 @@ const documentationLabel = {
   finalized: 'Nota finalizada',
   original: 'Original privado',
 };
-const tones = { completed: ' care-badge--success', cancelled: ' care-badge--danger' };
+const tones = { completed: ' care-badge--success', cancelled: ' care-badge--danger', no_show: ' care-badge--absence' };
 
 function PanelHeading({ icon, children }) {
   const Icon = icon;
   return <h3 className="care-panel-heading"><span className="care-panel-icon"><Icon size={22} strokeWidth={1.8} aria-hidden="true" /></span>{children}</h3>;
 }
 
-function Sessions({ appointments, assignmentId, disabled, onAgendaChange, timeline }) {
+function Sessions({ appointments, assignmentId, disabled, onAgendaChange, timeline, professional }) {
   return <ul className={'care-appointment-list' + (timeline ? ' care-appointment-list--timeline' : '')}>
     {appointments.map(appointment => <li key={appointment.id}>
       <div className="min-w-0">
         <p className="care-appointment-date">{agendaDate(appointment.date)} · {appointment.time}</p>
+        {appointment.timeZone && <p className="text-xs care-muted">{appointmentZoneLabel(appointment.timeZone)}</p>}
+        {!professional && appointmentLocalTime(appointment) && <p className="text-xs care-muted">{appointmentLocalTime(appointment)}</p>}
         <p className="mt-1 text-sm care-muted">{appointment.kind === 'first' ? 'Primera cita' : 'Cita de seguimiento'}<span aria-hidden="true"> · </span>
           <span className={'care-badge' + (tones[appointment.status] ?? '')}>{firstAppointmentStatus(appointment)}</span></p>
       </div>
@@ -79,7 +81,7 @@ export default function EpisodeWorkspace({ detail, path, professional, booking, 
     setVisited({ ...visited, [selected]: true });
   }
 
-  const properties = { assignmentId: detail.id, disabled, onAgendaChange };
+  const properties = { assignmentId: detail.id, disabled, onAgendaChange, professional };
   const notes = { ...properties, onOpen: onOpenDocumentation };
   const pendingDocumentation = professional ? detail.workspace.documentationPending : 0;
   const recent = detail.recent?.appointments ?? [];

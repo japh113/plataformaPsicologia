@@ -635,6 +635,57 @@ La primera iteración llevaba a secciones dentro de una página y aplicaba la pa
 
 **Propuestas para evaluación posterior.** La consolidación de agenda evaluará la frecuencia terapéutica configurable de cada episodio, independiente de la recurrencia de reservas y de las sesiones realizadas. En 4.5 se evaluarán las fotografías opcionales y su relación con Mi cuenta, Configuración y apariencia. [Roadmap](roadmap.md#hito-4--continuidad-clínica-individual) · [Experiencia de los perfiles](roadmap.md#experiencia-de-los-perfiles)
 
+### Consolidación funcional de Agenda
+
+**Aprobadas por el propietario para el MVP individual.** El [contrato del bloque 1](../stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-1) registra su implementación en ensayo ficticio.
+
+| Decisión | Alcance aprobado |
+| --- | --- |
+| A. Reprogramación | El responsable modifica directamente una cita autorizada. Conserva el identificador y la historia. Confirma el destino y libera el turno anterior en la misma transacción. El paciente conserva su cancelación propia. Las solicitudes de reprogramación iniciadas por pacientes quedan para evaluación posterior. |
+| B. Recurrencias | El bloque 2 contempla series cada N semanas con fecha final, vista previa y confirmación conjunta. Se puede editar una ocurrencia o las futuras correspondientes. Un conflicto impide confirmar una serie parcial. La recurrencia mensual civil es independiente de la de cada cuatro semanas. |
+| C. Espera | El bloque 2 contempla lista manual por atención autorizada, con orden y prioridad explícitos. El primer lugar puede sugerirse y el profesional decide la asignación. Se exigen las precondiciones clínicas. |
+| D. Inasistencia | Resultado independiente de cancelación y sesión completada. Registro explícito del profesional y corrección controlada e histórica. Carece de efectos clínicos y económicos automáticos. |
+| E. Frecuencia terapéutica | El bloque 2 contempla frecuencia opcional por episodio, registrada por el responsable, visible para ambos actores y con historial. Se distingue de las recurrencias y las sesiones realizadas. |
+| F. Zona horaria | El titular configura una zona IANA. Tras una advertencia, los bloques y excepciones conservan sus fechas y horas civiles. Un cambio que deje citas sin cobertura se rechaza atómicamente y muestra los conflictos autorizados. Las citas conservan su instante y zona original. Se registra el actor y momento del cambio. El paciente puede ver una referencia local fiable. |
+| G. Inicio y Agenda | Inicio evoluciona como centro de trabajo por audiencia y Agenda como calendario operativo durante cada incremento funcional. La revisión integral y la retirada selectiva se coordinan con 4.5. |
+| H. Entrega | Este bloque cubre zona, disponibilidad, reprogramación, inasistencias y las superficies de Agenda e Inicio pertinentes. El segundo bloque requiere el cierre y evaluación del primero. |
+
+#### Refinamientos de Agenda aprobados para el Draft #96
+
+- **A. Distribución.** Vista amplia **B** predeterminada. Cabecera compacta, acciones e indicadores sobre el calendario de ancho completo, con citas debajo. Espacio de trabajo **A** disponible en la demo como alternativa temporal cuando cabe el calendario con el panel contextual. Ambas usan la misma selección, filtros, calendario, listado y autorización. En pantallas estrechas se presentan en vertical.
+- **B. Indicadores.** Programadas, Completadas y Por resolver priorizan el período visible de la Agenda por atención. Se conserva el filtro de asistencia pendiente, cancelaciones e inasistencias. Los indicadores de agenda anterior tienen su propio acceso.
+- **C. Citas registradas.** Priorizar nombre, horario, estado, Ver ficha y el menú de acciones autorizadas. Conservar los filtros al volver desde la ficha.
+- **D. Zona horaria.** El selector separa la zona vigente, la búsqueda y la nueva selección. Ante un rechazo conserva la configuración actual y permite consultar las citas afectadas que estén autorizadas.
+- **E. Asistencia.** Usar acciones explícitas para marcar o corregir estados. La cronología conserva los cambios sin sustituir el estado vigente.
+- **F. Identificación.** Presentar nombre e iniciales del participante autorizado. La identificación estable para distinguir homónimos y las fotografías siguen en evaluación para 4.5. Las acciones se resuelven por las referencias del episodio y la cita.
+
+En 4.5 se evaluarán las opciones Vista amplia, Espacio de trabajo y Automática como preferencia personal de Agenda. El control temporal de este bloque vive en memoria.
+
+#### Consolidación UX de Agenda e Inicio aprobada para el Draft #96
+
+- **A. Agendar cita.** El profesional selecciona al paciente mediante el identificador autorizado de la atención. Agendar y reprogramar comparten el calendario integrado y la cuadrícula de horas confirmadas, con zona, tipo y duración cuando corresponden.
+- **B. Agenda.** La vista amplia conserva la prioridad. La fecha se elige en el calendario y se puede retirar al pulsar nuevamente el día o quitar su etiqueta.
+- **C. Configurar agenda.** La zona horaria, la disponibilidad semanal, las excepciones y el diseño se agrupan en un solo acceso. Se denomina Vista con panel lateral a la alternativa temporal. Sus componentes y lectores se comparten con Vista amplia.
+- **D. Indicadores y filtros.** Seleccionar varios estados muestra sus alternativas. La fecha y demás criterios independientes se aplican conjuntamente. Las etiquetas permiten reconocer y retirar los filtros.
+- **E. Paginación.** El listado usa el conjunto autorizado del período y mantiene el calendario y sus totales independientes de la página que se muestra.
+- **F. Agenda anterior.** Las capacidades activas tienen un acceso secundario. La disponibilidad y las excepciones permanecen en Configurar agenda.
+- **G. Inicio.** El profesional dispone de agenda de hoy, documentación por atender, próximas consultas y accesos directos. El paciente ve sus próximas consultas y accesos a Mi atención y Mis citas.
+
+La personalización persistente y el diseño de Inicio y Agenda se evaluarán en 4.5. La lista de espera por episodio corresponde al bloque 2.
+
+#### Refinamientos de cierre aprobados del bloque 1
+
+| Decisión | Alcance en el Draft #96 |
+| --- | --- |
+| A. Estados secundarios | Pendientes de asistencia, Canceladas e Inasistencias quedan visibles como filtros compactos y comparten la selección OR con las tarjetas principales. |
+| B. Configuración | Un diálogo navega entre configuración, zona, horarios y excepciones. Volver conserva los borradores durante la navegación en Agenda. El guardado vuelve a configuración y un conflicto puede llevar a la cita. Las dos vistas tienen representaciones esquemáticas. |
+| C. Disponibilidad | La edición semanal muestra días, bloques y zona vigente. Excepciones ofrece bloquear un día, bloquear un período o establecer un horario especial con las operaciones vigentes. |
+| D. Mis citas | Diseño de vista permite elegir temporalmente ambas distribuciones con el mismo calendario. Inicio abre el período de la próxima reserva conocida con el día sin filtrar. |
+| E. Cabeceras | Inicio, Agenda, Mis citas, Mis pacientes y Mi atención comparten composición y conservan sus acciones propias. |
+| F. Mi atención | Próximas citas por atención tiene un acceso secundario. Gestionar atención distingue entrevista, tratamiento y vinculación. El retiro general sigue accesible para consentimientos sin una ficha ordinaria disponible. |
+| G. Inicio paciente | La próxima consulta es el módulo principal. Las otras citas y los accesos propios tienen espacios diferenciados. La actividad anterior se consulta en una vista secundaria. |
+| H. Evolución | El bloque 2 conserva series, espera operativa y frecuencia. 4.3 desarrolla el ciclo de vida y Mi atención. 4.4 amplía el seguimiento autorizado y 4.5 evalúa preferencias persistentes y armonización. [Planificación vigente](roadmap.md#planificación-vigente-por-hitos-funcionales) |
+
 ### Expediente clínico por episodio — Hito 4.2
 
 **A–F APROBADAS por el propietario.** A–E fijan la dirección y el alcance de 4.2. Su implementación y verificación requieren un encargo específico. Las letras identifican las decisiones de este encargo.

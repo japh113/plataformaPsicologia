@@ -9,12 +9,13 @@ import { randomUUID } from 'node:crypto';
 let control,client;
 const actor=id=>({id,sessionVersion:0,sessionExpiresAt:Math.floor(Date.now()/1000)+3600});
 const act=()=>({operationId:randomUUID(),confirmed:true});
-const withWorkspaceFixtures=process.env.CONSULTATION_WORKSPACE_DEMO==='true';
+const agenda=process.env.CONSULTATION_AGENDA_DEMO==='true';
+const withWorkspaceFixtures=agenda||process.env.CONSULTATION_WORKSPACE_DEMO==='true';
 const continuity=process.env.CONSULTATION_CONTINUITY_DEMO==='true'||withWorkspaceFixtures;
 try{
   control=await sandboxControl({demo:true});const name='psicopanel_episode_demo';client=await createSandboxDatabase(control,name);await installBaseline(client);
   await installConsultationSandbox(client,name,{runtimeRole:'bilateral_runtime_demo',admissionRole:'admission_runtime_demo',
-    legacyRole:'consultation_legacy_demo',unifiedCare:true,workspace:continuity});await bilateralFixture(client);
+    legacyRole:'consultation_legacy_demo',unifiedCare:true,workspace:continuity,agenda});await bilateralFixture(client);
   if (process.env.UNIFIED_CARE_ENABLED === 'true') {
     // An independent record verifies ordinary access without deriving it from bilateral admission.
     await client.query("INSERT INTO psychologist_patient_access(psychologist_user_id,patient_id) VALUES ('bp2','bq4')");
@@ -58,12 +59,13 @@ try{
     if (continuity) {
       const extended = await validateAdmission('bp4','bq5');
       if (withWorkspaceFixtures) {
-        await seedConsultationWorkspace(client, { ...extended, longHistory: true });
-        await seedConsultationWorkspace(client, await validateAdmission('bp4','bq6'));
+        await seedConsultationWorkspace(client, { ...extended, longHistory: true, agenda, todayHour:'09:00' });
+        await seedConsultationWorkspace(client, { ...await validateAdmission('bp4','bq6'), agenda, todayHour:'16:00' });
+        if (agenda) await seedConsultationWorkspace(client, { ...await validateAdmission('bp3','bq5'), agenda, futureOffset:6 });
       }
     }
   }
-  if((await client.query("SELECT count(*)::int n FROM care_relationships")).rows[0].n!==0||(await client.query("SELECT count(*)::int n FROM clinical_episodes WHERE status<>'prepared'")).rows[0].n!==(withWorkspaceFixtures?2:0))throw new Error('Demo isolation assertion failed');
+  if((await client.query("SELECT count(*)::int n FROM care_relationships")).rows[0].n!==0||(await client.query("SELECT count(*)::int n FROM clinical_episodes WHERE status<>'prepared'")).rows[0].n!==(agenda?3:withWorkspaceFixtures?2:0))throw new Error('Demo isolation assertion failed');
   const initial=(await client.query('SELECT risk_level,professional_context,technical_author_user_id FROM episode_private_record_versions WHERE episode_id=$1',[prepared.episodeId])).rows;
   if(initial.length!==1||initial[0].risk_level!=='unevaluated'||initial[0].professional_context!==''||initial[0].technical_author_user_id!==null)throw new Error('Empty private record assertion failed');
   if(withWorkspaceFixtures) console.log('Expediente ficticio: bp4 atiende a bq5 y bq6. bp1 y bq1 conservan una entrevista por aceptar.');
