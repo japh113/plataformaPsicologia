@@ -29,7 +29,7 @@ function Sessions({ appointments, assignmentId, disabled, onAgendaChange, timeli
         {appointment.timeZone && <p className="text-xs care-muted">{appointmentZoneLabel(appointment.timeZone)}</p>}
         {!professional && appointmentLocalTime(appointment) && <p className="text-xs care-muted">{appointmentLocalTime(appointment)}</p>}
         <p className="mt-1 text-sm care-muted">{appointment.kind === 'first' ? 'Primera cita' : 'Cita de seguimiento'}<span aria-hidden="true"> · </span>
-          <span className={'care-badge' + (tones[appointment.status] ?? '')}>{firstAppointmentStatus(appointment)}</span></p>
+          <span className={'care-badge' + (tones[appointment.status] ?? '')}>{firstAppointmentStatus(appointment)}</span>{appointment.recurring && ' · En serie'}</p>
       </div>
       <div className="care-row-actions">
         <EpisodeAppointmentActions appointment={appointment} assignmentId={assignmentId} disabled={disabled} onChange={onAgendaChange} />

@@ -232,10 +232,10 @@ export function ConsultationDetail({ assignmentId, professional, onRefresh, revi
   const bookingBusy = busy || agendaWrites?.attempts.some(attempt => attempt.key === bookingKey);
   const bookingPanel = (detail && professional
         ? contextual ? <FirstBooking assignmentId={assignmentId} agendaTimeZone={detail.agendaTimeZone} date={date} time={time} setDate={setDate} setTime={setTime} busy={bookingBusy} overview={overview} followUp={followUp} windowed={detail?.windowed}
-          onBook={payload => submit('book', payload)} error={error}
+          onBook={payload => submit('book', payload)} error={error} seriesEnabled={detail.agendaBlockTwo} onSeriesSaved={updateAgenda}
           autoOpen={openBooking} onAutoOpened={() => setOpenBooking(false)} />
         : detail.agendaTimeZone ? <EpisodeBookingForm assignmentId={assignmentId} timeZone={detail.agendaTimeZone}
-          onBook={payload => submit('book', payload)} followUp={followUp} busy={bookingBusy} />
+          onBook={payload => submit('book', payload)} seriesEnabled={detail.agendaBlockTwo} onSeriesSaved={updateAgenda} followUp={followUp} busy={bookingBusy} />
         : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit('book', { date, time }); }}>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">{followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita'} <input className={field + ' mt-1 block w-full'} type="date" value={date} required onChange={event => setDate(event.target.value)} /></label>

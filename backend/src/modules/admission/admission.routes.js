@@ -4,9 +4,10 @@ import { authenticate } from '../../middlewares/authMiddleware.js';
 import { createPublicAuthLimiter, publicAuthClientKey } from '../auth/public-auth-limiter.js';
 import { command,configuration,consultation } from './admission.service.js';
 import { agendaWrites, documentWrites, workspaceReads } from './consultation-workspace.js';
+import { episodeAgendaWrites } from './episode-agenda-operations.js';
 import { errorFor } from './admission.policy.js';
 
-const listOperations = new Set(['list', 'withdrawals', 'care-context', 'calendar', 'set-agenda-zone']);
+const listOperations = new Set(['list', 'withdrawals', 'care-context', 'calendar', 'waitlist-window', 'set-agenda-zone']);
 const authenticatedAccount = req => req.user?.id || null;
 // Shared by both routers. The list budget counts requests with fan-out and
 // leaves two of the four clinical work slots available for short operations.
@@ -42,7 +43,7 @@ const authenticateAdmission = (req, res, next) => authenticate(req, res, error =
 const handle = (operation, submit = command) => {
   const isList = listOperations.has(operation);
   const execute = async (req, res) => {
-    const workspaceRead = workspaceReads.includes(operation);
+    const workspaceRead = workspaceReads.includes(operation) || operation === 'waitlist-window';
     if (!workspaceRead && Object.keys(req.query).length) return res.status(400).json({ success: false, message: 'Entrada no válida.' });
     if (active >= 4 || (isList && activeLists >= 2)) {
       res.setHeader('Retry-After', '1');
@@ -57,6 +58,10 @@ const handle = (operation, submit = command) => {
       if (operation === 'set-agenda-zone' && data?.blocked) {
         return res.status(409).json({ success: false, code: 'AGENDA_ZONE_COVERAGE',
           message: 'La zona sigue igual. Hay citas confirmadas que perderían cobertura.', data });
+      }
+      if (operation === 'series-confirm' && data?.staleProposal) {
+        return res.status(409).json({ success: false, code: 'AGENDA_SERIES_STALE',
+          message: 'La propuesta cambió. Revisa las citas y confirma el conjunto actualizado.', data });
       }
       if (operation === 'cancel' && data?.staleCancellation) {
         return res.status(409).json({ success: false, code: 'AGENDA_CANCEL_STALE',
@@ -86,6 +91,7 @@ consultations.post('/:id/care-review', careBudget, authenticateAdmission, handle
 consultations.use(consultationAuthBudget, authenticateAdmission);
 consultations.get('/',handle('list',consultation));
 consultations.get('/calendar',handle('calendar',consultation));
+consultations.get('/waitlist',handle('waitlist-window',consultation));
 consultations.get('/agenda-zone',handle('agenda-zone',consultation));
 consultations.post('/agenda-zone',handle('set-agenda-zone',consultation));
 consultations.get('/:id/history',handle('history-page',consultation));
@@ -94,7 +100,7 @@ consultations.get('/:id/slots',handle('slots',consultation));
 consultations.get('/:id/agenda-history',handle('agenda-history',consultation));
 consultations.get('/withdrawals',handle('withdrawals',consultation));
 consultations.get('/:id',handle('status',consultation));
-for(const op of ['sufficiency','consent','withdraw','revoke-admission','activate','book','complete','cancel','note', ...documentWrites, ...agendaWrites]) {
+for(const op of ['sufficiency','consent','withdraw','revoke-admission','activate','book','complete','cancel','note', ...documentWrites, ...agendaWrites, ...episodeAgendaWrites, 'series-preview']) {
   consultations.post('/:id/'+op,handle(op,consultation));
 }
 

@@ -108,7 +108,7 @@ function BookingAgenda({ initialDate, date, setDate, time, setTime, busy, onBook
     booking={{ slotPicker, dateLabel: followUp ? 'Fecha de la cita de seguimiento' : 'Fecha de la primera cita', onDateChange: next => { if (next !== date) { setDate(next); setTime(''); } } }} />;
 }
 
-export default function FirstBooking({ date, setDate, busy, error, autoOpen, onAutoOpened, followUp = false, assignmentId, agendaTimeZone, ...booking }) {
+export default function FirstBooking({ date, setDate, busy, error, autoOpen, onAutoOpened, followUp = false, assignmentId, agendaTimeZone, seriesEnabled, onSeriesSaved, ...booking }) {
   const dialog = useRef(null);
   const trigger = useRef(null);
   const title = useId();
@@ -146,6 +146,7 @@ export default function FirstBooking({ date, setDate, busy, error, autoOpen, onA
       <div className="p-3 sm:p-5">
         {initialDate !== null && agendaTimeZone && <>
           <EpisodeBookingForm assignmentId={assignmentId} timeZone={agendaTimeZone} initialDate={initialDate} followUp={followUp} busy={busy}
+            seriesEnabled={seriesEnabled} onSeriesSaved={async () => { dialog.current?.close(); await onSeriesSaved?.(); }}
             onBook={async payload => { if (await booking.onBook(payload)) dialog.current?.close(); }} />
           {error && <p role="alert" className="mt-3 text-sm text-rose-800">{error}</p>}
         </>}

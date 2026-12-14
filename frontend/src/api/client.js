@@ -81,6 +81,7 @@ export const apiRequest = async (path, options = {}) => {
     error.status = response.status;
     if (responseBody?.code === 'AGENDA_ZONE_COVERAGE') error.agendaConflicts = responseBody.data;
     if (responseBody?.code === 'AGENDA_CANCEL_STALE') error.agendaCancellation = responseBody.data;
+    if (responseBody?.code === 'AGENDA_SERIES_STALE') error.agendaSeries = responseBody.data;
     error.details = Array.isArray(responseBody?.details) ? responseBody.details : [];
     error.retryAfter = Number(response.headers.get('Retry-After')) || 0;
     throw error;

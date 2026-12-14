@@ -334,3 +334,24 @@ El [ensayo HTTP/PostgreSQL](../backend/test/episode-agenda.integration.test.js) 
 La [regresión focalizada de Chromium](../scripts/agenda-p2-ui-review.cjs) usa la demo ADR-019 de Agenda y el navegador fijado en CI. El runner recibe `REVIEW_BASE=http://frontend.localhost:5173` y `REVIEW_FRONTEND_IP` del mismo proyecto, con acceso a `http://api:5000` desde su red interna. El ensayo amplía la disponibilidad mediante el escritor autorizado y usa los comandos de reserva, reprogramación y zona de la aplicación. Compara la reserva de las 18:00 de Los Ángeles con el día siguiente a las 02:00 UTC y comprueba los identificadores exactos al cruzar el mes en ambas direcciones, el regreso desde ficha y la recuperación ante lecturas parciales u obsoletas. También verifica el conflicto de cancelación, el diálogo invalidado por actualización, la pérdida del recibo y el replay manual después de HTTP 429.
 
 La repetición focalizada pasó ambos P2. En el caso de diciembre, Agenda presentó una fila con el identificador esperado. La prueba del diálogo recibió el 409 previsto y la reconciliación recibió el 429 simulado con el mismo identificador, payload y revisión en los tres envíos. HTTP/PostgreSQL pasó 28 pruebas y la suite frontend pasó 127, incluida la paginación por identificadores exactos en el conjunto del día.
+
+### Demo de Agenda — Bloque 2
+
+El wrapper aprovisiona SQL 028 antes de sembrar la demo ficticia en un proyecto nuevo. Usa PostgreSQL privado en tmpfs y publica la aplicación en loopback.
+
+```bash
+FIRST_CONSULTATION_ENABLED=true CONSULTATION_AGENDA_OPERATIONS_DEMO=true bash scripts/clinical-episodes.sh admission-demo
+```
+
+1. Entra como `bp4@bilateral.invalid` con la contraseña del wrapper. En **Agendar cita**, selecciona `bq5` y activa **Repetir consulta**. Propón tres seguimientos a las 12:00 con inicio dentro de dos días e intervalo de una semana. Revisa la zona y confirma. Repite la propuesta para `bq6` para ver la indisponibilidad del turno.
+2. Desde la primera cita de la serie, abre **Gestionar serie**. Reprograma solo esa cita y comprueba el indicador **En serie**. Vuelve a abrir el diálogo y reprograma esta y las siguientes pendientes. Revisa después una cancelación conjunta. Comprueba que las citas canceladas siguen en Agenda.
+3. Selecciona el día situado 12 días después de instalar la demo. El turno de las 11:00 está ocupado por `bq5`. Añade un seguimiento de `bq6` y una primera consulta de `bq7` a ese turno. Cambia el orden. Cancela la cita de `bq5` y abre **Lista de espera**. Reserva manualmente para `bq7`. La cita cancelada se conserva y la nueva primera consulta tiene su propia identidad. Inicio ofrece el acceso contextual cuando queda un turno elegible para el mismo día.
+4. Abre la ficha profesional de `bq5` y registra dos consultas por semana. En otra sesión como `bq5@bilateral.invalid`, abre **Mi atención**, revisa la frecuencia en la cabecera y distingue las próximas reservas del historial. Comprueba el recorrido en escritorio y pantalla estrecha.
+
+El [ensayo HTTP/PostgreSQL](../backend/test/episode-agenda.integration.test.js) instala 028 tras comprobar el ledger anterior. Usa la guarda y `pg_stat_activity` para ordenar escritores. Incluye confirmación obsoleta, colisiones entre series, reserva y disponibilidad, cumplimiento manual, cambios de prioridad, revocación, cambio de zona, fallo durante asignación y replay.
+
+El [ensayo de Chromium](../scripts/agenda-block-two-ui-review.cjs) usa las mismas variables y la red privada descritas para la demo del bloque 1. Requiere una demo nueva antes de cada ejecución, porque reserva, reprograma y cancela citas y registra una frecuencia. Guarda capturas y un resultado JSON en el directorio de evidencia. El wrapper imprime el identificador para limpiar exclusivamente el proyecto que creó.
+
+La verificación local del Draft pasó las 13 pruebas HTTP/PostgreSQL de Agenda, 181 unitarias de backend, 116 pruebas de fundamentos de episodios y 127 pruebas de frontend. Lint concluyó con dos avisos previos de dependencias de efectos en `App.jsx`. Vite produjo el build con un aviso por tamaño de chunk. La suite general de integración es independiente de la ejecución focalizada.
+
+El recorrido en Chromium pasó seis comprobaciones sin errores de página. La comprobación adicional de teclado verificó apertura, cierre y restitución del foco. [Serie en escritorio](evidence/agenda-bloque-2/serie-escritorio.png) · [Espera en escritorio](evidence/agenda-bloque-2/espera-escritorio.png) · [Espera en pantalla estrecha](evidence/agenda-bloque-2/espera-vertical.png) · [Frecuencia profesional](evidence/agenda-bloque-2/frecuencia-profesional.png) · [Frecuencia del paciente en móvil](evidence/agenda-bloque-2/frecuencia-paciente-vertical.png) · [Resultados](evidence/agenda-bloque-2/results.json)

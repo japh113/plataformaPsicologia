@@ -133,5 +133,10 @@
     "version": "027",
     "file": "027_episode_agenda_consolidation.sql",
     "sha256": "e22e9695086451c7923af1f962a709091b24ea0b3bb685384f716ba1a8ade6f1"
+  },
+  {
+    "version": "028",
+    "file": "028_episode_agenda_operations.sql",
+    "sha256": "8f8b9244a03c1dccd25f66c293926584d664fdfe9c66f1d485b8a117a3df3548"
   }
 ]

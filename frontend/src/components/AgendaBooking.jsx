@@ -51,6 +51,7 @@ export default function AgendaBooking({ options, incomplete, selectedDate, onCha
       {read.error && <p role="alert">{read.error} <button type="button" className="care-button" onClick={() => void read.reload()}>Verificar de nuevo</button></p>}
       {read.data && (read.data.canBook
         ? <EpisodeBookingForm key={assignment} assignmentId={assignment} timeZone={read.data.agendaTimeZone}
+          seriesEnabled={read.data.agendaBlockTwo} onSeriesSaved={async () => { dialog.current?.close(); await onChange?.(); }}
           initialDate={selectedDate} followUp={read.data.appointment?.status === 'completed'} busy={busy} onBook={book} onClose={() => dialog.current.close()} />
         : <p className="care-empty">Esta atención ya no permite reservar. Actualiza Agenda.</p>)}
       {error && <p role="alert" className="care-feedback care-feedback--danger">{error}</p>}

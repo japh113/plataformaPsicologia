@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "apertura y cierre por teclado con devolución del foco en Agenda",
+    "serie de tres citas confirmada",
+    "conflicto neutro visible y confirmación bloqueada",
+    "reprogramación individual y conjunta desde la fila de Agenda",
+    "serie cancelada conservando la fila de historial",
+    "espera de primera consulta y seguimiento con prioridad y asignación manual",
+    "frecuencia editada por profesional y consultada por paciente en móvil"
+  ],
+  "browserErrors": []
+}

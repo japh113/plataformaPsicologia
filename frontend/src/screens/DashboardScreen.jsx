@@ -1,5 +1,6 @@
 import CarePageHeader from '../components/CarePageHeader';
 import { agendaDayWindow, agendaToday, appointmentLocalTime, appointmentZoneLabel, appointmentsOnAgendaDay, compareAgendaInstants } from '../components/episodeWorkspaceDates';
+import { useAgendaWaitlist } from '../components/useAgendaWaitlist';
 import AgendaBooking from '../components/AgendaBooking';
 import { agendaDocumentation, agendaStatus } from '../utils/agendaIndicators';
 import { useCareRead } from '../components/useCareRead';
@@ -228,6 +229,8 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
   useVisibleCareRefresh(() => calendar.reload(true), Boolean(professional && today), 30_000);
 
   const rows = [...new Map(agenda.rows.map(row => [row.id, row])).values()];
+  const waitlist = useAgendaWaitlist(professional && rows.some(row => row.agendaBlockTwo) ? today : null, scope, true);
+  const availableWaitlist = new Set(waitlist.data?.entries.filter(entry => entry.state === 'eligible').map(entry => entry.startsAt));
   const previews = getFirstCalendarAppointments(rows.map(row => {
     const appointment = row.workspace?.nextAppointment ?? (row.appointment?.status === 'pending' ? row.appointment : null);
     return { ...row, appointments: appointment ? [appointment] : [] };
@@ -286,6 +289,11 @@ function EpisodeAgendaOnHome({ agenda, professional, firstName, onViewAppointmen
               {item.agreementId && <button type="button" className="care-button care-button--quiet" onClick={() => onOpenSpecificCare(item, { date: '', anchorDate: today, agendaDay })}>Ver ficha</button>}
             </article>;
           })}
+          {availableWaitlist.size > 0 && <button type="button" className="care-button care-button--quiet"
+            onClick={() => onViewAppointments(today, today, agendaDay, true)}>
+            {availableWaitlist.size === 1 ? 'Revisar turno disponible con espera' : 'Revisar ' + availableWaitlist.size + ' turnos disponibles con espera'}
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>}
           {todaySlots.length > 5 && <p className="care-muted text-sm">Abre Agenda para consultar las demás citas de hoy.</p>}
           {todayUnknown ? <p className="care-muted" role="status">{zone.loading || calendar.loading ? 'Consultando las citas de hoy…' : 'Hay citas de hoy por confirmar.'}</p>
             : !todaySlots.length && <p className="care-empty">Hoy no hay citas por atención.</p>}

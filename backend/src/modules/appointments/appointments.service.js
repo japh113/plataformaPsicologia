@@ -1020,91 +1020,93 @@ export const createWaitlistEntry = async (payload, actor) => {
 
   const patientId = payload.patientId.trim();
   const scheduledTime = normalizeScheduledTime(payload.scheduledTime);
-  const hasPatientAccess = await ensurePatientAccess(actor.id, patientId);
+  return writeAgenda(async client => {
+    const hasPatientAccess = await ensurePatientAccess(actor.id, patientId, client);
 
-  if (!hasPatientAccess) {
-    return null;
-  }
+    if (!hasPatientAccess) {
+      return null;
+    }
 
-  const patientSameDayConflict = await db.query(
-    `
-      SELECT 1
-      FROM appointments
-      WHERE patient_id = $1
-        AND scheduled_date = $2
-        AND status IN ('pending', 'completed')
-      LIMIT 1
-    `,
-    [patientId, payload.scheduledDate],
-  );
+    const patientSameDayConflict = await client.query(
+      `
+        SELECT 1
+        FROM appointments
+        WHERE patient_id = $1
+          AND scheduled_date = $2
+          AND status IN ('pending', 'completed')
+        LIMIT 1
+      `,
+      [patientId, payload.scheduledDate],
+    );
 
-  const duplicatedWaitlistEntry = await db.query(
-    `
-      SELECT 1
-      FROM appointment_waitlist_entries
-      WHERE patient_id = $1
-        AND scheduled_date = $2
-        AND scheduled_time = $3
-        AND status = 'active'
-      LIMIT 1
-    `,
-    [patientId, payload.scheduledDate, scheduledTime],
-  );
-
-  const occupiedSlot = await db.query(
-    `
-      SELECT 1
-      FROM appointments a
-      INNER JOIN psychologist_patient_access spa
-        ON spa.patient_id = a.patient_id
-      WHERE spa.psychologist_user_id = $1
-        AND a.scheduled_date = $2
-        AND a.scheduled_time = $3
-        AND a.status IN ('pending', 'completed')
-      LIMIT 1
-    `,
-    [actor.id, payload.scheduledDate, scheduledTime],
-  );
-  ensureWaitlistCreationIsAllowed({
-    hasPatientSameDayConflict: patientSameDayConflict.rowCount > 0,
-    hasDuplicatedWaitlistEntry: duplicatedWaitlistEntry.rowCount > 0,
-    isOccupiedSlot: occupiedSlot.rowCount > 0,
-  });
-
-  const result = await db.query(
-    `
-      WITH next_priority AS (
-        SELECT COALESCE(MAX(priority_position), 0) + 1 AS value
+    const duplicatedWaitlistEntry = await client.query(
+      `
+        SELECT 1
         FROM appointment_waitlist_entries
-        WHERE scheduled_date = $2
+        WHERE patient_id = $1
+          AND scheduled_date = $2
           AND scheduled_time = $3
           AND status = 'active'
-      )
-      INSERT INTO appointment_waitlist_entries (
-        patient_id,
-        scheduled_date,
-        scheduled_time,
-        priority_position,
-        notes
-      )
-      VALUES ($1, $2, $3, (SELECT value FROM next_priority), $4)
-      RETURNING
-        id,
-        patient_id,
-        scheduled_date,
-        scheduled_time,
-        priority_position,
-        status,
-        notes,
-        created_at
-    `,
-    [patientId, payload.scheduledDate, scheduledTime, payload.notes || ''],
-  );
+        LIMIT 1
+      `,
+      [patientId, payload.scheduledDate, scheduledTime],
+    );
 
-  const patientResult = await db.query('SELECT full_name FROM patients WHERE id = $1 LIMIT 1', [patientId]);
-  return mapWaitlistEntryRow({
-    ...result.rows[0],
-    patient_full_name: patientResult.rows[0]?.full_name || '',
+    const occupiedSlot = await client.query(
+      `
+        SELECT 1
+        FROM appointments a
+        INNER JOIN psychologist_patient_access spa
+          ON spa.patient_id = a.patient_id
+        WHERE spa.psychologist_user_id = $1
+          AND a.scheduled_date = $2
+          AND a.scheduled_time = $3
+          AND a.status IN ('pending', 'completed')
+        LIMIT 1
+      `,
+      [actor.id, payload.scheduledDate, scheduledTime],
+    );
+    ensureWaitlistCreationIsAllowed({
+      hasPatientSameDayConflict: patientSameDayConflict.rowCount > 0,
+      hasDuplicatedWaitlistEntry: duplicatedWaitlistEntry.rowCount > 0,
+      isOccupiedSlot: occupiedSlot.rowCount > 0,
+    });
+
+    const result = await client.query(
+      `
+        WITH next_priority AS (
+          SELECT COALESCE(MAX(priority_position), 0) + 1 AS value
+          FROM appointment_waitlist_entries
+          WHERE scheduled_date = $2
+            AND scheduled_time = $3
+            AND status = 'active'
+        )
+        INSERT INTO appointment_waitlist_entries (
+          patient_id,
+          scheduled_date,
+          scheduled_time,
+          priority_position,
+          notes
+        )
+        VALUES ($1, $2, $3, (SELECT value FROM next_priority), $4)
+        RETURNING
+          id,
+          patient_id,
+          scheduled_date,
+          scheduled_time,
+          priority_position,
+          status,
+          notes,
+          created_at
+      `,
+      [patientId, payload.scheduledDate, scheduledTime, payload.notes || ''],
+    );
+
+    const patientResult = await client.query('SELECT full_name FROM patients WHERE id = $1 LIMIT 1', [patientId]);
+    return mapWaitlistEntryRow({
+      ...result.rows[0],
+      patient_full_name: patientResult.rows[0]?.full_name || '',
+    });
   });
 };
 
@@ -1112,11 +1114,7 @@ export const deleteWaitlistEntry = async (id, actor) => {
   ensurePsychologist(actor);
 
   const accessScope = buildPatientAccessScope(actor, 'w.patient_id', 2);
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
-
+  return writeAgenda(async client => {
     const result = await client.query(
       `
         UPDATE appointment_waitlist_entries w
@@ -1130,7 +1128,6 @@ export const deleteWaitlistEntry = async (id, actor) => {
     );
 
     if (result.rowCount === 0) {
-      await client.query('ROLLBACK');
       return false;
     }
 
@@ -1139,14 +1136,8 @@ export const deleteWaitlistEntry = async (id, actor) => {
       scheduledTime: result.rows[0].scheduled_time,
     });
 
-    await client.query('COMMIT');
     return true;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 };
 
 export const reorderWaitlistEntries = async (payload, actor) => {
@@ -1156,11 +1147,7 @@ export const reorderWaitlistEntries = async (payload, actor) => {
   const entryIds = payload.entryIds.map((entryId) => String(entryId));
   const validationAccessScope = buildPatientAccessScope(actor, 'w.patient_id', 4);
   const refreshedAccessScope = buildPatientAccessScope(actor, 'w.patient_id', 3);
-  const client = await db.getClient();
-
-  try {
-    await client.query('BEGIN');
-
+  return writeAgenda(async client => {
     const result = await client.query(
       `
         SELECT
@@ -1238,14 +1225,8 @@ export const reorderWaitlistEntries = async (payload, actor) => {
       [payload.scheduledDate, scheduledTime, ...refreshedAccessScope.params],
     );
 
-    await client.query('COMMIT');
     return refreshedEntries.rows.map(mapWaitlistEntryRow);
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 };
 
 export const __testables = {

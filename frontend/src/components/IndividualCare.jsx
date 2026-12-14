@@ -1,3 +1,4 @@
+import TherapeuticFrequency from './TherapeuticFrequency';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CareInterview, { ActiveDocument, primaryButton as primary, secondaryButton as secondary } from './CareInterview';
 import { CalendarDays, ClipboardList, FileCheck2, Link2, Settings2, Target, UsersRound } from 'lucide-react';
@@ -112,7 +113,7 @@ function StartInterview({ preparation, agreementId, catalog, onChange, blocked, 
   </section>;
 }
 
-function EpisodeMetadata({ episode }) {
+function EpisodeMetadata({ episode, onFrequencyChange }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60000);
@@ -135,10 +136,11 @@ function EpisodeMetadata({ episode }) {
         <dd>Individual</dd>
       </dl>
     </div>}
+    {episode.frequency && <TherapeuticFrequency assignmentId={episode.id} frequency={episode.frequency} onChange={onFrequencyChange} />}
   </div>;
 }
 
-function CareProfileHeader({ profile, episode }) {
+function CareProfileHeader({ profile, episode, onFrequencyChange }) {
   return <header className="care-hero">
     <div className="care-hero__identity">
       {profile.avatar}
@@ -152,7 +154,7 @@ function CareProfileHeader({ profile, episode }) {
         </p>
       </div>
     </div>
-    {episode && <EpisodeMetadata episode={episode} />}
+    {episode && <EpisodeMetadata episode={episode} onFrequencyChange={onFrequencyChange} />}
   </header>;
 }
 
@@ -236,7 +238,7 @@ function Episode({ item, professional, onChange, manageAgreement, agreementTerms
   </section>;
 
   return <div className="care-episode">
-    {contextVerified && <CareProfileHeader profile={profile} episode={workspace ? status : null} />}
+    {contextVerified && <CareProfileHeader profile={profile} episode={workspace ? status : null} onFrequencyChange={restoreState} />}
     {context}
     {workspace && <CareSectionNav group={sectionGroup} professional={professional} selected={view} onSelect={selectView} />}
     <div className={workspace ? '' : journey}>
