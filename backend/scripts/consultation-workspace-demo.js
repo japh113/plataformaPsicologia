@@ -2,7 +2,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { fingerprint } from '../src/modules/admission/admission.policy.js';
 
-export async function seedConsultationWorkspace(client, { professional, patient, episodeId, assignmentId, longHistory, agenda, todayHour, futureOffset = 5 }) {
+export async function seedConsultationWorkspace(client, { professional, patient, episodeId, assignmentId, longHistory, agenda, todayHour, futureOffset = 5, firstUnscheduled = false }) {
   const restricted = new pg.Client({ connectionString: process.env.ADMISSION_DATABASE_URL });
   await restricted.connect();
   try {
@@ -25,6 +25,8 @@ export async function seedConsultationWorkspace(client, { professional, patient,
     const terms = await run(patient, 'status');
     await run(patient, 'consent', { sufficiencyId: terms.sufficiencyId, consentVersion: terms.consentVersion, consentHash: terms.consentHash });
     await run(professional, 'activate', { consentId: (await run(patient, 'status')).consentId });
+
+    if (firstUnscheduled) return;
 
     const { rows: [{ day, next, later }] } = await client.query(`SELECT d::text AS day,
       (d+$1::integer)::text AS next, (d+12)::text AS later FROM (SELECT

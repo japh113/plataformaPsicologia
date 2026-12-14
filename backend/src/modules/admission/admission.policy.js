@@ -80,6 +80,8 @@ export function errorFor(error) {
     return fail('Ya existe una atención individual vigente. Revisa la atención actual antes de iniciar otra.', 409);
   }
   const codes={consultation_document_conflict:[409,'La documentación cambió. Consulta la versión vigente antes de volver a guardar.'],
+    consultation_series_limit:[400,'La serie admite hasta 52 citas en los próximos 12 meses. Ajusta las fechas o el intervalo.'],
+    consultation_waitlist_duplicate:[409,'Esta atención ya está en espera para ese turno.'],
     consultation_slot_unavailable:[409,'El turno solicitado no está disponible.'],
     consultation_invalid_time:[400,'La hora no existe o se repite en la zona de la agenda. Selecciona otra.'],
     consultation_invalid_zone:[400,'Selecciona una zona horaria IANA válida.'],

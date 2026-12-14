@@ -1,6 +1,6 @@
 # Proteccion de expedientes: auditoria y politica implementada
 
-> Reporte/procedimiento de 001 conservado como evidencia histórica. La edición con versiones descrita aquí sigue siendo comportamiento previo; el objetivo de adendas/inmutabilidad RN-23 aún está pendiente. Arquitectura actual en [architecture.md](architecture.md) y pruebas/operación en [development.md](development.md). Este PR documental no ejecuta sus procedimientos sobre ninguna base.
+> Reporte/procedimiento de 001 conservado como evidencia histórica. La edición con versiones descrita aquí corresponde a la ruta legacy. SQL 026 integra finalización inmutable y adendas privadas durante tratamiento activo autorizado. El archivo profesional y las adendas históricas propias siguen en 4.3. Arquitectura actual en [architecture.md](architecture.md) y pruebas/operación en [development.md](development.md). Este PR documental no ejecuta sus procedimientos sobre ninguna base.
 
 Fecha: 16 de octubre de 2026. Base revisada: `main` en `9dbc305`, con Docker integrado.
 

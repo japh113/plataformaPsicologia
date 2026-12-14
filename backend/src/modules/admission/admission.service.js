@@ -1,3 +1,4 @@
+import { episodeAgendaOperations, projectWaitlistDay, validateEpisodeAgenda } from './episode-agenda-operations.js';
 import { agendaReads, agendaWrites, documentOperations, documentWrites, validAgendaZone, validateWorkspaceInput, workspaceReads } from './consultation-workspace.js';
 import { verifyEpisodeRecordContract } from '../../../scripts/episode-record-contract.js';
 import pg from 'pg';
@@ -157,7 +158,9 @@ export async function consultation(actor, operation, input = {}, id) {
   if (!Number.isFinite(actor?.sessionExpiresAt)) throw fail('Sesión no válida.', 401);
   if (!['patient','psychologist'].includes(actor.role)) throw fail('Recurso no disponible.', 404);
   const zoneOperation = ['agenda-zone', 'set-agenda-zone'].includes(operation);
-  const agendaOperation = zoneOperation || agendaReads.includes(operation) || agendaWrites.includes(operation);
+  const blockTwoOperation = episodeAgendaOperations.includes(operation);
+  if (blockTwoOperation) validateEpisodeAgenda(operation, input);
+  const agendaOperation = blockTwoOperation || zoneOperation || agendaReads.includes(operation) || agendaWrites.includes(operation);
   if ((agendaOperation || documentOperations.includes(operation)) && actor.role !== 'psychologist') throw fail('Recurso no disponible.', 404);
   if (operation === 'set-agenda-zone') validateConsultation(operation, input);
   if (actor.role === 'patient' && operation === 'history-page' && Object.hasOwn(input, 'documentation')) throw fail('Recurso no disponible.', 404);
@@ -175,9 +178,10 @@ export async function consultation(actor, operation, input = {}, id) {
         AND (has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
           OR has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))
   ) AS isolated, to_regclass('public.consultation_session_notes') IS NOT NULL AS workspace,
-    to_regclass('public.consultation_agenda_zones') IS NOT NULL AS agenda`);
+    to_regclass('public.consultation_agenda_zones') IS NOT NULL AS agenda,
+    to_regclass('public.consultation_waitlist') IS NOT NULL AS agenda_two`);
   if (legacy.name !== clinicalDatabase.pathname.slice(1) || !legacy.isolated) throw fail('Destino de agenda incompatible.', 503);
-  if (agendaOperation && !legacy.agenda) throw fail('Recurso no disponible.', 404);
+  if ((blockTwoOperation && !legacy.agenda_two) || (agendaOperation && !legacy.agenda)) throw fail('Recurso no disponible.', 404);
   if (zoneOperation) return consultationZone(actor, input, legacy);
 
   if (operation === 'withdrawals') {
@@ -191,7 +195,7 @@ export async function consultation(actor, operation, input = {}, id) {
     });
   }
 
-  if (legacy.workspace && ['list', 'calendar'].includes(operation)) {
+  if (legacy.workspace && ['list', 'calendar', 'waitlist-window'].includes(operation)) {
     return consultationBatch(actor, operation, input, legacy);
   }
   if (((workspaceReads.includes(operation) || documentWrites.includes(operation)) && !legacy.workspace)
@@ -230,7 +234,7 @@ export async function consultation(actor, operation, input = {}, id) {
     return rows;
   }
   if (!uuid(id)) throw fail('Recurso no disponible.', 404);
-  if (!workspaceReads.includes(operation) && !documentWrites.includes(operation)) validateConsultation(operation, input, legacy.agenda);
+  if (!blockTwoOperation && !workspaceReads.includes(operation) && !documentWrites.includes(operation)) validateConsultation(operation, input, legacy.agenda);
   return consultationCommand(actor, operation, input, id, legacy);
 }
 
@@ -261,12 +265,14 @@ async function consultationBatch(actor, operation, input, legacy) {
       [...parameters, op, JSON.stringify(items)])).rows[0].data;
     if (ids.length) {
       const contexts = await batch('context', ids.map(id => ({ id })));
-      rows = await batch(operation === 'calendar' ? 'calendar-window' : 'status', contexts.map(context => {
+      const projection = operation === 'calendar' ? 'calendar-window' : operation === 'waitlist-window' ? operation : 'status';
+      rows = await batch(projection, contexts.map(context => {
         const request = { ...input, id: context.id };
         attachContactDigests(request, context);
         return request;
       }));
     }
+    if (operation === 'waitlist-window') return projectWaitlistDay(rows, incomplete);
     if (actor.role === 'patient') {
       const { rows: [{ data: history }] } = await client.query(
         'SELECT public.admission_consultation_patient_agenda($1,$2,$3,$4::jsonb) AS data',

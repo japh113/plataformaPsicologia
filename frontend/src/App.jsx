@@ -1048,8 +1048,8 @@ export default function App({onRestrictedSession}) {
     setVistaActiva('notas');
   };
 
-  const abrirAgenda = (date = '', openConfiguration = false, anchorDate, agendaDay) => {
-    setAppointmentsViewContext({ date, openConfiguration, anchorDate, agendaDay, nonce: Date.now() });
+  const abrirAgenda = (date = '', openConfiguration = false, anchorDate, agendaDay, openWaitlist = false) => {
+    setAppointmentsViewContext({ date, openConfiguration, anchorDate, agendaDay, openWaitlist, nonce: Date.now() });
     navigateFromMenu('appointments', true);
   };
 
@@ -1976,7 +1976,7 @@ export default function App({onRestrictedSession}) {
           relationshipInvitePreview={relationshipInvitePreview}
           onOpenPatient={abrirNotas}
           onNewPatient={() => setMostrarModalNuevoPaciente(true)}
-          onViewAppointments={(date, anchorDate, agendaDay) => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '', false, anchorDate, agendaDay)}
+          onViewAppointments={(date, anchorDate, agendaDay, openWaitlist) => abrirAgenda(typeof date === 'string' ? date : isPsychologist ? todayDate : '', false, anchorDate, agendaDay, openWaitlist)}
           onRetryFollowUp={refreshPatientFollowUp}
           onToggleTask={toggleTask}
           onRequestCareRelationship={handleRequestCareRelationship}
@@ -2020,6 +2020,7 @@ export default function App({onRestrictedSession}) {
           episodeCalendar={episodeCalendar}
           agendaSettings={consolidatedAgenda && isPsychologist ? {
             options: dashboardAgenda.rows.filter(row => row.canBook && row.patientName),
+            waitlistZone: dashboardAgenda.rows.find(row => row.agendaBlockTwo && row.agendaTimeZone)?.agendaTimeZone,
             incomplete: firstAppointmentsUnknown,
           } : null}
           firstAppointmentsError={careOverview.consultations.error || (careOverview.consultations.incomplete ? 'Se alcanzó el límite de consulta.' : '')} onOpenFirstAppointment={openCareFromCalendar}

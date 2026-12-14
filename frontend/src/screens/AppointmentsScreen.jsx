@@ -4,9 +4,10 @@ import AgendaConfiguration from '../components/AgendaConfiguration';
 import { ScheduleExceptions, WeeklySchedule } from '../components/AgendaAvailabilityPanels';
 import { PatientAgendaLayout } from '../components/AgendaLayoutOptions';
 import CarePageHeader from '../components/CarePageHeader';
+import AgendaWaitlist from '../components/AgendaWaitlist';
 import AgendaBooking from '../components/AgendaBooking';
 import { TemporalDatePicker, TemporalSelect } from '../components/TemporalPicker';
-import { agendaDate, agendaDayWindow, appointmentLocalTime, appointmentZoneLabel, appointmentsOnAgendaDay } from '../components/episodeWorkspaceDates';
+import { agendaDate, agendaDayWindow, agendaToday, appointmentLocalTime, appointmentZoneLabel, appointmentsOnAgendaDay } from '../components/episodeWorkspaceDates';
 import { useCareRead } from '../components/useCareRead';
 import { useVisibleCareRefresh } from '../components/useVisibleCareRefresh';
 import { getFirstCalendarAppointments } from '../mappers/appointments';
@@ -1586,6 +1587,9 @@ export default function AppointmentsScreen({
               confirmation={confirmationModal} onCancelConfirmation={closeConfirmationModal}
               notice={availabilityExceptionActionError && <InlineNotice tone="error" title={availabilityExceptionErrorMeta.title}
                 message={availabilityExceptionActionError} hint={availabilityExceptionErrorMeta.hint} onDismiss={onDismissAvailabilityExceptionError} />} />} />
+          {agendaSettings.waitlistZone && <AgendaWaitlist options={agendaSettings.options} scope={calendarScope}
+            timeZone={agendaSettings.waitlistZone} openInitially={viewContext?.openWaitlist}
+            selectedDate={selectedDate || agendaToday(new Date(), agendaSettings.waitlistZone)} onChange={onEpisodeAppointmentChange} />}
           <AgendaBooking options={agendaSettings.options} incomplete={agendaSettings.incomplete}
             selectedDate={selectedDate} onChange={onEpisodeAppointmentChange} />
         </> : consolidated && !isPsychologist ? <PatientAgendaLayout layout={layout} onLayout={setLayout} /> : null} />
@@ -1740,7 +1744,7 @@ export default function AppointmentsScreen({
                 <CalendarPlus size={16} className="mr-2" /> {agendaSettings ? 'Nueva cita de agenda anterior' : 'Nueva cita'}
               </button>
               <button type="button" onClick={openWaitlistModal} className="inline-flex items-center justify-center rounded-xl border border-violet-300 bg-violet-50 px-4 py-3 text-sm font-medium text-violet-800 transition hover:bg-violet-100">
-                <Users size={16} className="mr-2" /> Lista de espera
+                <Users size={16} className="mr-2" /> {agendaSettings?.waitlistZone ? 'Espera de agenda anterior' : 'Lista de espera'}
               </button>
               {!agendaSettings && <button type="button" onClick={() => setIsAvailabilityModalOpen(true)} className="inline-flex items-center justify-center rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
                 <Save size={16} className="mr-2" /> Disponibilidad semanal
@@ -1999,7 +2003,7 @@ export default function AppointmentsScreen({
 
       {isPsychologist && isWaitlistModalOpen && (
         <ModalShell
-          title="Lista de espera"
+          title={agendaSettings?.waitlistZone ? "Espera de agenda anterior" : "Lista de espera"}
           description="Reserva la prioridad de un paciente sobre un horario ya ocupado por si luego se libera."
           onClose={closeWaitlistModal}
         >

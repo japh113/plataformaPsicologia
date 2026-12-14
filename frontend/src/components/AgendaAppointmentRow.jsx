@@ -1,4 +1,4 @@
-import { CalendarClock, History, MoreHorizontal } from 'lucide-react';
+import { CalendarClock, History, MoreHorizontal, Repeat2 } from 'lucide-react';
 import { EpisodeAppointmentActions } from './EpisodeAppointmentActions';
 import { agendaShortDate, appointmentZoneLabel, appointmentLocalTime } from './episodeWorkspaceDates';
 import { agendaStatus } from '../utils/agendaIndicators';
@@ -26,6 +26,7 @@ export default function AgendaAppointmentRow({ appointment, professional, onOpen
     </div>
     <div className="agenda-appointment-state">
       <span className="agenda-status" data-status={status}>{state}</span>
+      {slot?.recurring && <p className="care-muted text-xs flex items-center gap-1"><Repeat2 size={14} aria-hidden="true" /> En serie</p>}
       {slot?.hasAgendaHistory && <p className="care-muted text-xs flex items-center gap-1"><History size={14} aria-hidden="true" /> Tiene cambios</p>}
       {attendanceProtected && <p className="care-muted text-xs">Asistencia protegida por el historial de la atención.</p>}
     </div>

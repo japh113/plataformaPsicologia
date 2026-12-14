@@ -3,6 +3,7 @@ import { CalendarClock, History } from 'lucide-react';
 import { firstAppointmentStatus, hasEpisodeAppointmentActions } from '../mappers/appointments';
 import { SensitiveAction } from './CareDisclosure';
 import { InlineDatePicker } from './TemporalPicker';
+import { SeriesAppointmentAction } from './AgendaSeries';
 import AgendaTimeSlots from './AgendaTimeSlots';
 import { useAgendaSlotSelection } from './useAgendaSlotSelection';
 import { agendaToday, appointmentZoneLabel } from './episodeWorkspaceDates';
@@ -127,19 +128,21 @@ export function EpisodeAppointmentActions({ appointment, assignmentId, onChange,
     return true;
   }
 
+  const manageSeries = appointment.recurring && appointment.canReschedule;
   if (!hasEpisodeAppointmentActions(appointment) && !error) return null;
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
       {appointment.canComplete && <button type="button" className="care-button"
         disabled={unready} onClick={() => void submit('complete')}>{appointment.bookingTimeZone ? 'Marcar como completada' : 'Completar cita'}</button>}
-      {appointment.canReschedule && <Reschedule appointment={appointment} path={path} submit={submit} disabled={unready} error={error} />}
+      {manageSeries && <SeriesAppointmentAction appointment={appointment} assignmentId={assignmentId} disabled={unready} onChange={onChange} />}
+      {appointment.canReschedule && !manageSeries && <Reschedule appointment={appointment} path={path} submit={submit} disabled={unready} error={error} />}
       {appointment.canMarkNoShow && <SensitiveAction label="Registrar inasistencia"
         description="La cita quedará en el historial como inasistencia y no contará como sesión realizada."
         disabled={unready} onConfirm={() => void submit('no-show')} />}
       {appointment.canCorrect && <SensitiveAction label={appointment.status === 'no_show' ? 'Corregir a completada' : 'Corregir a no asistida'}
         description={'La cita quedará como ' + (appointment.status === 'no_show' ? 'completada' : 'inasistencia') + '. Se conservará el cambio en su historial.'}
         disabled={unready} onConfirm={() => void submit('correct-attendance', { status: appointment.status === 'no_show' ? 'completed' : 'no_show' })} />}
-      {appointment.canCancel && <CancelAppointment appointment={appointment} submit={submit} disabled={unready} />}
+      {appointment.canCancel && !manageSeries && <CancelAppointment appointment={appointment} submit={submit} disabled={unready} />}
       {appointment.hasAgendaHistory && <AgendaHistory path={path} appointment={appointment} />}
     </div>
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}

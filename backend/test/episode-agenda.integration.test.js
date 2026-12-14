@@ -1159,6 +1159,253 @@ test('025: continuation and shared agenda over HTTP and PostgreSQL', {
       assert.deepEqual([retainedSlot.id,retainedSlot.canCancel,retainedSlot.scheduleRevision], [moving,true,1]);
       assert.equal((await expectOk(e.pac,e,'cancel',{ appointmentId:moving,expectedRevision:retainedSlot.scheduleRevision })).scheduleRevision,2);
     });
+    await t.test('028 enforces exact atomic series, waitlist assignment and frequency by episode', async () => {
+      localAddress = '127.0.0.3';
+      const ledger027 = (await client.query('SELECT * FROM psicopanel_schema_migrations ORDER BY version')).rows;
+      const settings = { ...options, target: '028' };
+      assert.equal((await migrate(client, settings)).status, 'applied');
+      assert.equal((await migrate(client, settings)).status, 'already-applied');
+      assert.deepEqual((await client.query("SELECT * FROM psicopanel_schema_migrations WHERE version<'028' ORDER BY version")).rows, ledger027);
+      for (const connection of [pool, restricted]) {
+        await assert.rejects(connection.query('SELECT * FROM consultation_waitlist'), { code: '42501' });
+        await assert.rejects(connection.query('SELECT * FROM consultation_frequency_events'), { code: '42501' });
+        await assert.rejects(connection.query('SELECT * FROM consultation_series'), { code: '42501' });
+      }
+
+      const psi = 'bp23';
+      const a = await prepare(psi, 'bq51');
+      const b = await prepare(psi, 'bq52');
+      const c = await prepare(psi, 'bq53');
+      const parallel = await prepare('bp24', a.pac);
+      const treatment = new Map();
+      for (const episode of [a,b,c,parallel]) {
+        const terms = await accept(episode, await declare(episode));
+        treatment.set(episode.id, terms.consentId);
+        await expectOk(episode.psy, episode, 'activate', { consentId: terms.consentId });
+      }
+      await client.query(`INSERT INTO psychologist_availability_blocks(psychologist_user_id,weekday,start_time,end_time)
+        SELECT id,day,'08:00','18:00' FROM users CROSS JOIN generate_series(0,6) day WHERE id IN ('bp23','bp24')`);
+      await client.query("INSERT INTO psychologist_patient_access(psychologist_user_id,patient_id) VALUES ($1,'bq54')", [psi]);
+      const { rows: [{ owner }] } = await client.query(`SELECT proowner::regrole::text AS owner FROM pg_proc
+        WHERE oid='public.admission_consultation(text,integer,text,jsonb)'::regprocedure`);
+      await client.query('BEGIN');
+      const seeded = [];
+      try {
+        await client.query("SELECT set_config('role',$1,true)", [owner]);
+        for (const [episode,hour] of [[a,'09:00'],[b,'10:00'],[parallel,'11:00']]) {
+          const { rows: [{ id }] } = await client.query(`INSERT INTO consultation_appointments
+            (episode_id,patient_id,professional_id,scheduled_date,scheduled_time,kind,schedule_timezone,starts_at)
+            VALUES($1,$2,$3,$4,$5,'first','America/Los_Angeles',public.consultation_schedule_instant($4,$5)) RETURNING id`,
+          [episode.episodeId,episode.pac,episode.psy,clock.past,hour]);
+          seeded.push([episode,id]);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+      for (const [episode, appointmentId] of seeded) await expectOk(episode.psy, episode, 'complete', { appointmentId });
+
+      const timeZone = 'America/Los_Angeles';
+      const base = '/admissions/consultations/';
+      const preview = (episode, proposal, user = episode.psy) => http(user, base+episode.id+'/series-preview', proposal);
+      const review = async (episode, proposal) => {
+        const answer = await preview(episode, proposal);
+        assert.equal(answer.status, 200, JSON.stringify(answer.body));
+        return answer.body.data;
+      };
+      const confirm = (episode, proposal, plan, operation = action()) =>
+        http(episode.psy, base+episode.id+'/series-confirm', { ...proposal, ...operation, proposalToken: plan.proposalToken });
+      const repeat = (day, end, hour = '13:00', everyWeeks = 1) =>
+        ({ action:'create', date:date(day), through:date(end), everyWeeks, time:hour, timeZone });
+      const rowsOf = episode => client.query('SELECT * FROM consultation_appointments WHERE episode_id=$1 ORDER BY id', [episode.episodeId])
+        .then(result => result.rows);
+      const current = appointmentId => client.query('SELECT * FROM consultation_appointments WHERE id=$1', [appointmentId])
+        .then(result => result.rows[0]);
+      const exception = offset => http(psi, '/availability/me/exceptions/'+date(offset), { isUnavailable:true, blocks:[] }, 'PUT');
+
+      assert.equal((await preview(c, repeat(0,7))).status, 404);
+      assert.equal((await preview(a, repeat(0,7), a.pac)).status, 404);
+      assert.equal((await preview(a, repeat(0,360))).status, 400);
+      const capped = await preview(a, { ...repeat(0,7), everyWeeks:53 });
+      assert.equal(capped.status,400);
+      const nearHorizon = new Date(Date.parse(date(-29)+'T00:00:00Z')+51*7*86400000).toISOString().slice(0,10);
+      const maximum = await review(a, { ...repeat(-29,0), through:nearHorizon });
+      assert.equal(maximum.count,52);
+      assert.ok(maximum.proposalToken);
+
+      const firstProposal = repeat(1,15);
+      const firstReview = await review(a, firstProposal);
+      const firstOperation = action();
+      const originalCount = (await rowsOf(a)).length;
+      const [booked, blockedSeries] = await ordered(
+        () => book(b,date(8),'13:00'), () => confirm(a,firstProposal,firstReview,firstOperation));
+      assert.deepEqual([booked.status,blockedSeries.status], [200,409]);
+      assert.equal(blockedSeries.body.code,'AGENDA_SERIES_STALE');
+      assert.equal(blockedSeries.body.data.occurrences[1].conflict,'unavailable');
+      assert.equal((await rowsOf(a)).length,originalCount);
+      assert.equal((await current(booked.body.data.appointmentId)).status,'pending');
+
+      const candidate = repeat(20,34);
+      const [proposalA,proposalB] = [await review(a,candidate),await review(b,candidate)];
+      const [series, conflict] = await ordered(
+        () => confirm(a,candidate,proposalA,firstOperation), () => confirm(b,candidate,proposalB));
+      assert.deepEqual([series.status,conflict.status],[200,409]);
+      assert.equal(series.body.data.appointmentIds.length,3);
+      assert.deepEqual(await confirm(a,candidate,proposalA,firstOperation),series);
+      assert.equal((await confirm(a,{ ...candidate, through:date(35) },proposalA,firstOperation)).status,409);
+      const [first, middle, last] = series.body.data.appointmentIds;
+      assert.equal((await current(first)).series_id,series.body.data.seriesId);
+
+      const late = repeat(43,57);
+      const coverage = await review(a,late);
+      const covered = await ordered(() => exception(50), () => confirm(a,late,coverage));
+      assert.deepEqual(covered.map(item => item.status), [200,409]);
+      assert.ok((await review(a,late)).occurrences.some(item => item.conflict==='unavailable'));
+      assert.ok(!(await rowsOf(a)).some(row => row.scheduled_date===date(43) && row.series_id));
+
+      const edit = { action:'edit', appointmentId:first, scope:'future', date:date(21), time:'14:00', timeZone };
+      const editPlan = await review(a,edit);
+      assert.equal(editPlan.count,3);
+      const singleMove = (id, revision, dateOffset, time) => consult(psi,a,'reschedule', {
+        ...action(), appointmentId:id, expectedRevision:revision, date:date(dateOffset), time, timeZone,
+      });
+      assert.equal((await singleMove(middle,0,27,'15:00')).status,200);
+      assert.equal((await confirm(a,edit,editPlan)).status,409);
+      assert.equal((await current(first)).schedule_revision,0);
+      assert.equal((await current(last)).schedule_revision,0);
+      assert.equal((await confirm(a,edit,await review(a,edit))).status,200);
+      assert.deepEqual(await Promise.all([first,middle,last].map(async id => (await current(id)).schedule_revision)), [1,2,1]);
+
+      const cancel = { action:'cancel', scope:'future', appointmentId:first };
+      const cancelPlan = await review(a,cancel);
+      const [moved, staleCancel] = await ordered(() => singleMove(last,1,35,'16:00'), () => confirm(a,cancel,cancelPlan));
+      assert.deepEqual([moved.status,staleCancel.status],[200,409]);
+      assert.ok((await Promise.all([first,middle,last].map(current))).every(slot => slot.status==='pending'));
+      const cancelSingle = { ...cancel, scope:'one', appointmentId:middle };
+      assert.equal((await confirm(a,cancelSingle,await review(a,cancelSingle))).status,200);
+      const cancelled = await confirm(a,cancel,await review(a,cancel));
+      assert.equal(cancelled.status,200);
+      assert.deepEqual(new Set(cancelled.body.data.appointmentIds),new Set([first,last]));
+      for (const id of [first,middle,last]) {
+        const slot = await current(id);
+        assert.equal(slot.status,'cancelled');
+        assert.equal(slot.cancelled_by,psi);
+        assert.equal(slot.series_id,series.body.data.seriesId);
+      }
+
+      const wait = (episode, operation, payload, actor = episode.psy) =>
+        consult(actor,episode,'waitlist-'+operation,{ ...action(), ...payload });
+      const add = (episode, offset, kind = 'follow_up', position = 'last', hour = '12:00') =>
+        wait(episode,'add',{ date:date(offset),time:hour,timeZone,kind,position });
+      const day = (offset, user = psi) => http(user,base+'waitlist?'+new URLSearchParams({ from:date(offset),through:date(offset) }));
+      const entry = (offset, id) => day(offset).then(result => result.body.data.entries.find(row => row.id===id));
+      const assign = (episode, item, extra) => wait(episode,'assign',{ entryId:item.id,expectedRevision:item.revision,...extra });
+      const occupying = (await okBook(b,date(60),'12:00')).appointmentId;
+      const w1 = (await add(a,60)).body.data.entryId;
+      assert.equal((await add(a,60)).status,409);
+      assert.equal((await add(c,60,'follow_up')).status,409);
+      const w2 = (await add(c,60,'first','first')).body.data.entryId;
+      assert.equal((await day(60,a.pac)).status,404);
+      assert.deepEqual((await day(60,'bp24')).body.data.entries,[]);
+      assert.deepEqual((await day(60)).body.data.entries.map(row => [row.id,row.priority,row.state]),
+        [[w2,1,'unavailable'],[w1,2,'unavailable']]);
+      const review1 = await entry(60,w1);
+      assert.equal((await assign(a,review1)).status,409);
+      assert.deepEqual(await entry(60,w1),review1);
+      assert.equal((await wait(c,'priority',{ entryId:w1,expectedRevision:0,position:'first' })).status,404);
+      assert.equal((await consult(psi,b,'cancel',{ appointmentId:occupying,expectedRevision:0 })).status,200);
+      const priority = () => wait(a,'priority',{ entryId:w1,expectedRevision:0,position:'first' });
+      const [reordered,added] = await ordered(priority, () => add(b,60));
+      assert.deepEqual([reordered.status,added.status],[200,200]);
+      const w3 = added.body.data.entryId;
+      const [withdrawn, staleReorder] = await ordered(
+        () => wait(b,'withdraw',{ entryId:w3,expectedRevision:0 }),
+        () => wait(b,'priority',{ entryId:w3,expectedRevision:0,position:'first' }));
+      assert.deepEqual([withdrawn.status,staleReorder.status],[200,409]);
+      const visible = (await day(60)).body.data.entries;
+      assert.deepEqual(visible.map(row => [row.id,row.priority,row.state]), [[w1,1,'eligible'],[w2,2,'eligible']]);
+      assert.equal((await assign(a,review1)).status,409);
+
+      const cBeforeAssignment = await rowsOf(c);
+      await client.query("ALTER TABLE consultation_waitlist ADD CONSTRAINT test_reject_fulfillment CHECK (status<>'fulfilled') NOT VALID");
+      try {
+        assert.equal((await assign(c,visible[1])).status,503);
+        assert.deepEqual(await rowsOf(c),cBeforeAssignment);
+        assert.deepEqual(await entry(60,w2),visible[1]);
+      } finally {
+        await client.query("ALTER TABLE consultation_waitlist DROP CONSTRAINT test_reject_fulfillment");
+      }
+
+      const attempt = action();
+      const query = pg.Client.prototype.query;
+      let lostCommit = false;
+      let outcomes;
+      pg.Client.prototype.query = async function(statement,...args) {
+        if (!lostCommit && this.connectionParameters.application_name==='psicopanel-admission-isolated'
+          && statement==='COMMIT') {
+          lostCommit = true;
+          await query.call(this,statement,...args);
+          throw Object.assign(new Error('Synthetic lost waitlist COMMIT acknowledgement'),{ code:'ECONNRESET' });
+        }
+        return query.call(this,statement,...args);
+      };
+      try {
+        outcomes = await ordered(() => assign(c,visible[1],attempt), () => assign(a,visible[0]));
+      } finally {
+        pg.Client.prototype.query = query;
+      }
+      assert.deepEqual(outcomes.map(result=>result.status),[503,409]);
+      assert.equal(outcomes[0].body.code,'AGENDA_RESULT_UNKNOWN');
+      const assigned = await assign(c,visible[1],attempt);
+      assert.equal(assigned.status,200);
+      assert.deepEqual(await assign(c,visible[1],attempt),assigned);
+      const reserved = await current(assigned.body.data.appointmentId);
+      assert.equal(reserved.kind,'first');
+      assert.notEqual(reserved.id,occupying);
+      assert.equal((await current(occupying)).status,'cancelled');
+      assert.equal((await entry(60,w1)).status,'active');
+      assert.equal((await client.query("SELECT count(*)::int AS n FROM consultation_waitlist WHERE status='fulfilled' AND id=$1",[w2])).rows[0].n,1);
+
+      const setFrequency = (extra, user=psi) => consult(user,a,'set-frequency',{
+        ...action(),unit:'per_week',amount:3,expectedRevision:0,...extra,
+      });
+      const appointmentsBefore = await rowsOf(a);
+      assert.equal((await setFrequency({},a.pac)).status,404);
+      const frequencyAttempt = action();
+      const storedFrequency = await setFrequency(frequencyAttempt);
+      assert.equal(storedFrequency.status,200);
+      assert.deepEqual(await setFrequency(frequencyAttempt),storedFrequency);
+      assert.equal((await setFrequency({ unit:'monthly',amount:null })).status,409);
+      assert.deepEqual((await ownStatus(a.pac,a)).frequency,{ unit:'per_week',amount:3 });
+      assert.equal((await ownStatus(psi,a)).frequency.revision,1);
+      assert.equal((await setFrequency({ unit:null,amount:null,expectedRevision:1 })).status,200);
+      assert.deepEqual((await ownStatus(a.pac,a)).frequency,{ unit:null,amount:null });
+      assert.deepEqual(await rowsOf(a),appointmentsBefore);
+      assert.deepEqual((await client.query(`SELECT revision,author_id,unit,amount FROM consultation_frequency_events
+        WHERE episode_id=$1 ORDER BY revision`,[a.episodeId])).rows,
+        [{ revision:1,author_id:psi,unit:'per_week',amount:3 },{ revision:2,author_id:psi,unit:null,amount:null }]);
+
+      const mixed = repeat(69,76,'16:00');
+      const mixedPlan = await review(a,mixed);
+      const legacy = () => http(psi,'/appointments',{ patientId:'bq54',scheduledDate:date(69),scheduledTime:'16:00' });
+      assert.deepEqual((await ordered(legacy, () => confirm(a,mixed,mixedPlan))).map(result=>result.status),[201,409]);
+      const addedBeforeZone = (await add(a,80)).body.data.entryId;
+      const beforeZone = await entry(80,addedBeforeZone);
+      assert.equal((await http(psi,base+'agenda-zone',{ ...action(),expectedTimeZone:timeZone,timeZone:'America/Phoenix' })).status,200);
+      const afterZone = await entry(80,addedBeforeZone);
+      assert.deepEqual([afterZone.startsAt,afterZone.timeZone,afterZone.state],[beforeZone.startsAt,timeZone,'zone_changed']);
+      assert.equal((await assign(a,afterZone)).status,409);
+
+      const withdrawal = () => consult(a.pac,a,'withdraw',{ consentId:treatment.get(a.id) });
+      const genuine = { action:'create',date:date(81),through:date(88),time:'15:00',timeZone:'America/Phoenix',everyWeeks:1 };
+      const beforeRevocation = await review(a,genuine);
+      assert.deepEqual((await ordered(withdrawal, () => confirm(a,genuine,beforeRevocation))).map(result=>result.status),[200,404]);
+      assert.equal((await setFrequency(frequencyAttempt)).status,404);
+      assert.equal((await entry(80,addedBeforeZone)),undefined);
+      assert.equal((await client.query('SELECT status FROM consultation_waitlist WHERE id=$1',[addedBeforeZone])).rows[0].status,'invalidated');
+      assert.equal((await ownStatus(a.pac,a)).frequency,undefined);
+    });
   } finally {
     db.query=original.query;
     db.getClient=original.getClient;

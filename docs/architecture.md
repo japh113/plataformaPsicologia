@@ -56,7 +56,7 @@ En el hito 4.1 integrado para ensayo ficticio aislado, 025 evoluciona `consultat
 
 ## SQL integrado y fundamentos no activados
 
-[Schema](../backend/sql/schema.sql) es baseline legacy con transformaciones; [seed](../backend/sql/seed.sql) contiene demo y cambios de filas. No son upgrades seguros de bases existentes. Inicialización local Docker nueva ejecuta schema+seed y luego 001/002; db:schema agrega 001/002. [initialize-production.js](../backend/scripts/initialize-production.js) exige base vacía, sin seed, e instala schema/001/002. **Ninguno instala 003–025 automáticamente.**
+[Schema](../backend/sql/schema.sql) es baseline legacy con transformaciones; [seed](../backend/sql/seed.sql) contiene demo y cambios de filas. No son upgrades seguros de bases existentes. Inicialización local Docker nueva ejecuta schema+seed y luego 001/002; db:schema agrega 001/002. [initialize-production.js](../backend/scripts/initialize-production.js) exige base vacía, sin seed, e instala schema/001/002. **Ninguno instala 003–028 automáticamente.**
 
 | Migración integrada | Garantía implementada en SQL | Límite |
 | --- | --- | --- |
@@ -73,7 +73,9 @@ En el hito 4.1 integrado para ensayo ficticio aislado, 025 evoluciona `consultat
 
 Los contratos de [reconocimiento 011](private-note-origin-resolver.md), [admisión bcrypt 012](contact-bcrypt-admission-design.md), [vinculación y admisión 013–017](stage2a-identity-directory-intake.md#invitaciones-bilaterales-seguras--contrato-del-primer-incremento), [primera consulta 018/019](stage2a-identity-directory-intake.md#primera-consulta-individual-ficticia-por-episodio), [recorrido 020–022](stage2a-identity-directory-intake.md#diseño-propuesto-del-recorrido-unificado-de-atención), [acreditación 023](private-professional-management.md#acreditación-manual-e-incorporación-restringida) y [solicitudes 024](stage2a-identity-directory-intake.md#solicitudes-públicas-individuales-en-el-ensayo) describen los límites de las sucesoras.
 
-[Runner](../backend/scripts/episode-migration.js) y [CLI](../backend/scripts/migrate.js) reconocen el historial 001–025 y admiten destinos explícitos 003–025; conservan destino, checksums históricos, ledger, lock, transacción y huella de la última versión. No admiten downgrade ni adopción de estructuras no registradas. La vista D1 se verifica también sobre 007 con requisito TEMP. Procedimiento histórico en [fundamentos 003](clinical-episodes-foundation.md); [contrato D2](private-professional-management.md).
+SQL 026 y 027 están integrados para destinos ficticios aislados. Aplican el [contrato de documentación activa](stage2a-identity-directory-intake.md#expediente-activo-de-sesión-por-episodio) y el [contrato de Agenda](stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-1). El Draft SQL 028 comparte esa base y agrega series, espera por turno y frecuencia. [Contrato del Draft](stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-2)
+
+[Runner](../backend/scripts/episode-migration.js) y [CLI](../backend/scripts/migrate.js) reconocen el historial 001–028 del Draft y admiten destinos explícitos 003–028; conservan destino, checksums históricos, ledger, lock, transacción y huella de la última versión. No admiten downgrade ni adopción de estructuras no registradas. La vista D1 se verifica también sobre 007 con requisito TEMP. Procedimiento histórico en [fundamentos 003](clinical-episodes-foundation.md); [contrato D2](private-professional-management.md).
 
 ## Persistencia D1 integrada y gestión privada D2
 

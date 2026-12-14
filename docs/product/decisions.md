@@ -388,7 +388,7 @@ El catálogo **clínico D01–D11** es distinto de las propuestas técnicas **D-
 
 ### Precisiones aprobadas D09.1 y D10.1 — Pausa, reanudación y cierre documental
 
-**Fuente y precedencia:** precisiones funcionales aportadas expresamente por el propietario al continuar el PR Draft #44 el 29 de octubre de 2026; completan los resúmenes D09/D10, sin atribuir una transcripción literal a la planificación previa. Complementan RN-21/23 y ADR-030: concretan confirmaciones de reanudación y restringen la editabilidad ordinaria del borrador según el estado del episodio. Sustituyen únicamente las menciones de esta consolidación que dejaban sin decisión funcional la documentación durante pausa y la resolución de borradores al cierre. [#30](https://github.com/japh113/plataformaPsicologia/issues/30) aporta participantes/aislamiento y [#35](https://github.com/japh113/plataformaPsicologia/issues/35) finalización/adendas por autor; sus implementaciones siguen pendientes.
+**Fuente y precedencia:** precisiones funcionales aportadas expresamente por el propietario al continuar el PR Draft #44 el 29 de octubre de 2026; completan los resúmenes D09/D10, sin atribuir una transcripción literal a la planificación previa. Complementan RN-21/23 y ADR-030: concretan confirmaciones de reanudación y restringen la editabilidad ordinaria del borrador según el estado del episodio. Sustituyen únicamente las menciones de esta consolidación que dejaban sin decisión funcional la documentación durante pausa y la resolución de borradores al cierre. [#30](https://github.com/japh113/plataformaPsicologia/issues/30) aporta participantes/aislamiento y [#35](https://github.com/japh113/plataformaPsicologia/issues/35) finalización/adendas por autor; SQL 026 integra finalización y adendas privadas en tratamiento activo. El archivo profesional y las adendas históricas se coordinan con 4.3.
 
 **D09.1 — Pausa prolongada y reanudación:**
 
@@ -685,6 +685,17 @@ La personalización persistente y el diseño de Inicio y Agenda se evaluarán en
 | F. Mi atención | Próximas citas por atención tiene un acceso secundario. Gestionar atención distingue entrevista, tratamiento y vinculación. El retiro general sigue accesible para consentimientos sin una ficha ordinaria disponible. |
 | G. Inicio paciente | La próxima consulta es el módulo principal. Las otras citas y los accesos propios tienen espacios diferenciados. La actividad anterior se consulta en una vista secundaria. |
 | H. Evolución | El bloque 2 conserva series, espera operativa y frecuencia. 4.3 desarrolla el ciclo de vida y Mi atención. 4.4 amplía el seguimiento autorizado y 4.5 evalúa preferencias persistentes y armonización. [Planificación vigente](roadmap.md#planificación-vigente-por-hitos-funcionales) |
+
+### Agenda — Bloque 2, alcance aprobado
+
+El propietario autorizó un único Draft para ensayos ficticios aislados tras el cierre de #96. Complementa las decisiones de consolidación de Agenda con las siguientes precisiones.
+
+- **Recurrencias.** Seguimientos en tratamiento activo, con primera consulta completada. Cada N semanas en la zona IANA del responsable, hasta 52 citas en los próximos 12 meses. Se revisan fechas, horas y conflictos antes de confirmar el conjunto. Se puede reprogramar o cancelar una cita o esa cita y las siguientes pendientes y futuras. Se conservan los UUID, la historia y las citas protegidas. La recurrencia mensual civil queda fuera.
+- **Espera manual.** Cada entrada identifica profesional, episodio e instante del turno. Admite primeras consultas y seguimientos elegibles. El profesional decide la prioridad y la asignación. La nueva reserva y el cumplimiento se confirman juntos. La existencia de una entrada conserva historia y exige revalidar autorización, precondiciones y cobertura para asignarla.
+- **Frecuencia.** Es opcional, estructurada, atribuida y trazable. El profesional actualiza el valor, y el paciente autorizado consulta el vigente de su propia atención. Las fichas distinguen la frecuencia terapéutica, las reservas programadas y las sesiones realizadas. La frecuencia mensual expresa una pauta clínica independiente de las series. El cambio de frecuencia carece de efectos automáticos sobre citas, riesgo, tratamiento y obligaciones económicas.
+- **Human Care Clinical.** Sistema de diseño transversal vigente. Incluye tipografía, iconografía, jerarquía, estados, formularios, diálogos, accesibilidad y adaptación, conforme a las implementaciones aceptadas de #95 y #96. La espera forma parte de Agenda y puede ofrecer un acceso contextual desde Inicio profesional cuando hay turnos disponibles con espera elegible.
+
+[Contrato del Draft](../stage2a-identity-directory-intake.md#consolidación-de-agenda--bloque-2) · [Cierre de #96](../project-checkpoint.md#estado-y-uso)
 
 ### Expediente clínico por episodio — Hito 4.2
 

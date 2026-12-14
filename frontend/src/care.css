@@ -1220,3 +1220,48 @@ div:has(> .agenda-chip-label) { padding-inline: .35rem; }
   .agenda-time-block { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agenda-remove-block { grid-column: 2; justify-self: end; }
 }
+
+.agenda-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  align-items: end;
+  gap: .75rem;
+}
+.agenda-field { display: grid; gap: .35rem; color: var(--care-ink); font-size: .88rem; font-weight: 650; }
+.agenda-field :is(select, input) {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: .5rem .65rem;
+  border: 1px solid var(--care-line);
+  border-radius: .65rem;
+  background: rgb(var(--paper));
+  color: var(--care-ink);
+}
+.agenda-field :is(select, input):focus-visible, .agenda-repeat input:focus-visible {
+  outline: 2px solid var(--care-plum-deep);
+  outline-offset: 2px;
+}
+.agenda-repeat { display: flex; align-items: center; gap: .55rem; min-block-size: 2.75rem; font-weight: 650; }
+.agenda-repeat input { inline-size: 1rem; block-size: 1rem; accent-color: var(--care-plum-deep); }
+.agenda-series-review { padding: .85rem; border: 1px solid var(--care-line); border-radius: .8rem; }
+.agenda-series-review h4 { font-weight: 750; }
+.agenda-series-occurrences { max-block-size: 15rem; overflow: auto; margin-block-start: .4rem; }
+.agenda-series-occurrences li, .agenda-waitlist-entry {
+  display: grid;
+  align-items: center;
+  gap: .25rem;
+  padding: .55rem 0;
+  border-block-end: 1px solid var(--care-line);
+}
+.agenda-series-occurrences li:last-child, .agenda-waitlist-entry:last-child { border-block-end: 0; }
+.agenda-series-occurrences .agenda-status { justify-self: start; }
+.agenda-waitlist-toolbar, .agenda-waitlist-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.agenda-waitlist-toolbar { align-items: end; justify-content: space-between; }
+.agenda-waitlist-entry .agenda-status { margin-block-start: .3rem; }
+.agenda-waitlist-count { border-radius: 1rem; padding: .1rem .45rem; background: var(--care-plum-soft); }
+.care-hero__frequency { grid-column: 1 / -1; }
+.care-hero__frequency .care-button { flex: none; }
+@media (min-width: 35rem) {
+  .agenda-waitlist-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); gap: .75rem; }
+  .agenda-waitlist-actions { justify-content: flex-end; }
+}
